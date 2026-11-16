@@ -2,7 +2,7 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-RUN apk add --no-cache openssl libc6-compat
+RUN apk add --no-cache openssl libc6-compat tzdata
 
 COPY package*.json ./
 COPY tsconfig.json ./
@@ -20,9 +20,10 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-RUN apk add --no-cache openssl libc6-compat
+RUN apk add --no-cache openssl libc6-compat tzdata
 
 ENV NODE_ENV=production
+ENV TZ=America/Sao_Paulo
 
 COPY package*.json ./
 COPY tsconfig.json ./

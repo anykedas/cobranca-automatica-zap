@@ -1,5 +1,6 @@
 import { prisma } from '../config/index.js';
 import { evolutionService } from './evolution.service.js';
+import { whatsAppService } from './whatsapp.service.js';
 import { BillingStage } from '../types/index.js';
 import { format, startOfDay, addDays, subDays, differenceInCalendarDays } from 'date-fns';
 
@@ -129,9 +130,22 @@ export class BillingService {
       };
     }
 
+    // 2. Sincronizar status real de todos os WhatsApps com a Evolution API
+    await whatsAppService.syncAllInstances();
+
     const today = startOfDay(new Date());
 
-    // 2. Buscar todos os clientes ativos com suas instâncias de WhatsApp
+    // Obter configuração do WhatsApp padrão da API e instâncias conectadas para contingência
+    const defaultApiSetting = await prisma.setting.findUnique({
+      where: { key: 'DEFAULT_API_WHATSAPP_ID' }
+    });
+
+    const allConnectedInstances = await prisma.whatsAppInstance.findMany({
+      where: { status: 'CONNECTED' },
+      orderBy: { updatedAt: 'desc' }
+    });
+
+    // 3. Buscar todos os clientes ativos com suas instâncias de WhatsApp
     const activeCustomers = await prisma.customer.findMany({
       where: { status: 'ACTIVE' },
       include: {
@@ -158,7 +172,7 @@ export class BillingService {
       } else if (diffDays === 0 && settings.SEND_ON_DUE_DATE) {
         stage = 'ON_DUE';
         templateToUse = customer.customMessage || settings.DEFAULT_MESSAGE_DUE;
-      } else if (diffDays === -settings.DAYS_AFTER_DUE) {
+      } else if (diffDays <= -settings.DAYS_AFTER_DUE && diffDays >= -(settings.DAYS_AFTER_DUE + 5)) {
         stage = 'AFTER_DUE';
         templateToUse = customer.customMessage || settings.DEFAULT_MESSAGE_AFTER;
       }
@@ -168,9 +182,7 @@ export class BillingService {
         continue;
       }
 
-      processedCount++;
-
-      // 3. Controle Anti-Duplicação: Verifica se já foi enviado para este cliente, ciclo e etapa
+      // 4. Controle Anti-Duplicação: Verifica se já foi enviado para este cliente, ciclo e etapa
       const alreadySent = await prisma.billingLog.findUnique({
         where: {
           customerId_dueDateReference_stage: {
@@ -186,14 +198,52 @@ export class BillingService {
         continue;
       }
 
-      // 4. Renderizar a mensagem
+      processedCount++;
+
+      // 5. Renderizar a mensagem
       const messageContent = this.renderMessage(templateToUse, customer, settings);
 
-      // 5. Verificar status da instância do WhatsApp
-      const isConnected = customer.whatsapp && customer.whatsapp.status === 'CONNECTED';
+      // 6. Determinar WhatsApp para envio (com validação ao vivo e fallback)
+      let activeWhatsapp = customer.whatsapp;
 
-      if (!isConnected) {
-        const failureReason = `WhatsApp '${customer.whatsapp?.name || 'Não vinculado'}' não está conectado.`;
+      // Se a instância associada não constar como conectada no banco, verificar ao vivo na Evolution API
+      if (activeWhatsapp && activeWhatsapp.status !== 'CONNECTED') {
+        try {
+          const liveState = await evolutionService.getConnectionState(activeWhatsapp.instanceName);
+          if (liveState === 'open') {
+            activeWhatsapp = await prisma.whatsAppInstance.update({
+              where: { id: activeWhatsapp.id },
+              data: { status: 'CONNECTED', lastConnectionAt: new Date() }
+            });
+          }
+        } catch {
+          // segue para tentativa de contingência
+        }
+      }
+
+      let usedFallback = false;
+      // Se ainda não estiver conectada, buscar contingência (WhatsApp padrão ou outro conectado)
+      if (!activeWhatsapp || activeWhatsapp.status !== 'CONNECTED') {
+        let fallbackInstance = null;
+        if (defaultApiSetting?.value) {
+          fallbackInstance = allConnectedInstances.find(i => i.id === defaultApiSetting.value) || null;
+        }
+        if (!fallbackInstance) {
+          fallbackInstance = allConnectedInstances[0] || null;
+        }
+
+        if (fallbackInstance) {
+          activeWhatsapp = fallbackInstance;
+          usedFallback = true;
+          console.log(`[Billing] Cliente ${customer.name} usando WhatsApp reserva: ${fallbackInstance.name} (${fallbackInstance.phone})`);
+        }
+      }
+
+      if (!activeWhatsapp || activeWhatsapp.status !== 'CONNECTED') {
+        const failureReason = customer.whatsapp
+          ? `WhatsApp '${customer.whatsapp.name}' desconectado e nenhum número reserva conectado.`
+          : 'Cliente sem WhatsApp vinculado e nenhum número padrão conectado.';
+
         await prisma.messageHistory.create({
           data: {
             customerId: customer.id,
@@ -209,15 +259,15 @@ export class BillingService {
         continue;
       }
 
-      // 6. Enviar a mensagem pela Evolution API
+      // 7. Enviar a mensagem pela Evolution API
       try {
         await evolutionService.sendTextMessage(
-          customer.whatsapp.instanceName,
+          activeWhatsapp.instanceName,
           customer.phone,
           messageContent
         );
 
-        // 7. Gravar Log de Cobrança e Histórico com Sucesso
+        // 8. Gravar Log de Cobrança e Histórico com Sucesso
         await prisma.$transaction([
           prisma.billingLog.create({
             data: {
@@ -229,19 +279,20 @@ export class BillingService {
           prisma.messageHistory.create({
             data: {
               customerId: customer.id,
-              whatsappId: customer.whatsappId,
+              whatsappId: activeWhatsapp.id,
               phone: customer.phone,
               message: messageContent,
               stage: stage,
               status: 'SENT',
-              sentAt: new Date()
+              sentAt: new Date(),
+              failureReason: usedFallback ? `Enviado via reserva (${activeWhatsapp.name})` : null
             }
           })
         ]);
 
         sentCount++;
 
-        // 8. Delay de proteção anti-bloqueio entre mensagens
+        // 9. Delay de proteção anti-bloqueio entre mensagens
         const delayMs = this.getRandomDelay(settings.MIN_DELAY_SECONDS, settings.MAX_DELAY_SECONDS);
         await this.sleep(delayMs);
 
@@ -251,7 +302,7 @@ export class BillingService {
         await prisma.messageHistory.create({
           data: {
             customerId: customer.id,
-            whatsappId: customer.whatsappId,
+            whatsappId: activeWhatsapp.id,
             phone: customer.phone,
             message: messageContent,
             stage: stage,
@@ -285,21 +336,52 @@ export class BillingService {
       throw new Error('Cliente não encontrado.');
     }
 
-    if (!customer.whatsapp) {
-      throw new Error('Cliente não possui número de WhatsApp vinculado.');
-    }
-
     const settings = await this.loadSettings();
     const textTemplate = customText || customer.customMessage || settings.DEFAULT_MESSAGE_DUE;
     const renderedText = this.renderMessage(textTemplate, customer, settings);
 
-    if (customer.whatsapp.status !== 'CONNECTED') {
-      throw new Error(`O número WhatsApp '${customer.whatsapp.name}' está desconectado.`);
+    // Verificar e sincronizar o status da instância vinculada ao vivo
+    let activeWhatsapp = customer.whatsapp;
+    if (activeWhatsapp && activeWhatsapp.status !== 'CONNECTED') {
+      try {
+        const liveState = await evolutionService.getConnectionState(activeWhatsapp.instanceName);
+        if (liveState === 'open') {
+          activeWhatsapp = await prisma.whatsAppInstance.update({
+            where: { id: activeWhatsapp.id },
+            data: { status: 'CONNECTED', lastConnectionAt: new Date() }
+          });
+        }
+      } catch {
+        // contingência
+      }
+    }
+
+    // Se estiver desconectado, buscar contingência com o WhatsApp padrão ou outro conectado
+    let usedFallback = false;
+    if (!activeWhatsapp || activeWhatsapp.status !== 'CONNECTED') {
+      const defaultSetting = await prisma.setting.findUnique({ where: { key: 'DEFAULT_API_WHATSAPP_ID' } });
+      let fallback = null;
+      if (defaultSetting?.value) {
+        fallback = await prisma.whatsAppInstance.findFirst({ where: { id: defaultSetting.value, status: 'CONNECTED' } });
+      }
+      if (!fallback) {
+        fallback = await prisma.whatsAppInstance.findFirst({ where: { status: 'CONNECTED' }, orderBy: { updatedAt: 'desc' } });
+      }
+
+      if (fallback) {
+        activeWhatsapp = fallback;
+        usedFallback = true;
+      } else {
+        const errorMsg = activeWhatsapp 
+          ? `O número WhatsApp '${activeWhatsapp.name}' está desconectado e nenhum outro número está conectado no sistema.`
+          : 'Nenhum WhatsApp conectado no sistema para realizar o envio.';
+        throw new Error(errorMsg);
+      }
     }
 
     try {
       await evolutionService.sendTextMessage(
-        customer.whatsapp.instanceName,
+        activeWhatsapp.instanceName,
         customer.phone,
         renderedText
       );
@@ -307,12 +389,13 @@ export class BillingService {
       const history = await prisma.messageHistory.create({
         data: {
           customerId: customer.id,
-          whatsappId: customer.whatsappId,
+          whatsappId: activeWhatsapp.id,
           phone: customer.phone,
           message: renderedText,
           stage: 'MANUAL',
           status: 'SENT',
-          sentAt: new Date()
+          sentAt: new Date(),
+          failureReason: usedFallback ? `Enviado via reserva (${activeWhatsapp.name})` : null
         }
       });
 
@@ -321,7 +404,7 @@ export class BillingService {
       await prisma.messageHistory.create({
         data: {
           customerId: customer.id,
-          whatsappId: customer.whatsappId,
+          whatsappId: activeWhatsapp.id,
           phone: customer.phone,
           message: renderedText,
           stage: 'MANUAL',
@@ -349,14 +432,39 @@ export class BillingService {
       throw new Error('Registro de histórico não encontrado.');
     }
 
-    const instanceName = historyItem.whatsapp?.instanceName;
-    if (!instanceName) {
-      throw new Error('Instância de WhatsApp associada não foi localizada.');
+    let activeWhatsapp = historyItem.whatsapp;
+    if (activeWhatsapp && activeWhatsapp.status !== 'CONNECTED') {
+      try {
+        const liveState = await evolutionService.getConnectionState(activeWhatsapp.instanceName);
+        if (liveState === 'open') {
+          activeWhatsapp = await prisma.whatsAppInstance.update({
+            where: { id: activeWhatsapp.id },
+            data: { status: 'CONNECTED', lastConnectionAt: new Date() }
+          });
+        }
+      } catch {
+        // contingência
+      }
+    }
+
+    // Se estiver desconectado, buscar contingência conectada
+    if (!activeWhatsapp || activeWhatsapp.status !== 'CONNECTED') {
+      const fallback = await prisma.whatsAppInstance.findFirst({
+        where: { status: 'CONNECTED' },
+        orderBy: { updatedAt: 'desc' }
+      });
+      if (fallback) {
+        activeWhatsapp = fallback;
+      }
+    }
+
+    if (!activeWhatsapp || activeWhatsapp.status !== 'CONNECTED') {
+      throw new Error('Nenhum número de WhatsApp conectado disponível para reenvio.');
     }
 
     try {
       await evolutionService.sendTextMessage(
-        instanceName,
+        activeWhatsapp.instanceName,
         historyItem.phone,
         historyItem.message
       );
@@ -364,6 +472,7 @@ export class BillingService {
       return await prisma.messageHistory.update({
         where: { id: historyId },
         data: {
+          whatsappId: activeWhatsapp.id,
           status: 'SENT',
           failureReason: null,
           sentAt: new Date()

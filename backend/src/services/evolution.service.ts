@@ -69,7 +69,10 @@ class EvolutionService {
   async sendTextMessage(instanceName: string, phone: string, text: string): Promise<any> {
     try {
       // Limpar número (remover caracteres especiais, manter apenas dígitos)
-      const cleanPhone = phone.replace(/\D/g, '');
+      let cleanPhone = phone.replace(/\D/g, '');
+      if (cleanPhone.length === 10 || cleanPhone.length === 11) {
+        cleanPhone = '55' + cleanPhone;
+      }
 
       const response = await this.client.post(`/message/sendText/${instanceName}`, {
         number: cleanPhone,

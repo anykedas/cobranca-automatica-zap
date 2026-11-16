@@ -62,9 +62,15 @@ export function App() {
       setIsTriggeringBilling(true);
       const res = await api.post('/billing/run-now');
       const r = res.data.result;
-      alert(`Disparo concluído: ${r.sent} enviadas, ${r.skipped} já enviadas anteriormente, ${r.failed} falhas.`);
+      if (r.failed > 0 && r.sent === 0) {
+        alert(`Atenção: Nenhuma mensagem enviada (${r.failed} falha(s)). Verifique a aba Histórico para ver o motivo da falha.`);
+      } else if (r.sent === 0 && r.skipped === 0 && r.failed === 0) {
+        alert('Nenhum cliente com fatura para envio hoje dentro das regras configuradas.');
+      } else {
+        alert(`Disparo concluído: ${r.sent} enviadas com sucesso, ${r.skipped} já enviadas anteriormente, ${r.failed} falhas.`);
+      }
     } catch (error: any) {
-      alert(error.response?.data?.error || 'Erro ao disparar cobranças.');
+      alert(error.response?.data?.error || error.response?.data?.message || 'Erro ao disparar cobranças.');
     } finally {
       setIsTriggeringBilling(false);
     }

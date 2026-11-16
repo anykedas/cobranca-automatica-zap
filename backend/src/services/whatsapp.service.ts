@@ -19,6 +19,39 @@ export class WhatsAppService {
   }
 
   /**
+   * Sincroniza em tempo real o status de conexão de todas as instâncias com a Evolution API
+   */
+  async syncAllInstances(): Promise<void> {
+    try {
+      const instances = await prisma.whatsAppInstance.findMany();
+      await Promise.all(
+        instances.map(async (inst: any) => {
+          try {
+            const liveState = await evolutionService.getConnectionState(inst.instanceName);
+            const mappedStatus = this.mapStateToEnum(liveState);
+
+            if (mappedStatus !== inst.status) {
+              await prisma.whatsAppInstance.update({
+                where: { id: inst.id },
+                data: {
+                  status: mappedStatus,
+                  lastConnectionAt: mappedStatus === 'CONNECTED' ? new Date() : inst.lastConnectionAt,
+                  qrcode: mappedStatus === 'CONNECTED' ? null : inst.qrcode
+                }
+              });
+              console.log(`[WhatsApp Sync] Instância '${inst.name}' atualizada para ${mappedStatus}`);
+            }
+          } catch {
+            // Ignora falhas isoladas
+          }
+        })
+      );
+    } catch (err: any) {
+      console.warn('[WhatsApp Sync] Erro ao sincronizar instâncias:', err.message);
+    }
+  }
+
+  /**
    * Lista todas as instâncias cadastradas e sincroniza o status em tempo real com a Evolution API
    */
   async listInstances() {

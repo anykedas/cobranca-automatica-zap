@@ -81,10 +81,22 @@ export const BillingRules: React.FC = () => {
     try {
       const res = await api.post('/billing/run-now');
       const r = res.data.result;
-      setFeedback({
-        type: 'success',
-        message: `Disparo concluído: ${r.sent} mensagens enviadas, ${r.skipped} já enviadas anteriormente, ${r.failed} falhas.`
-      });
+      if (r.failed > 0 && r.sent === 0) {
+        setFeedback({
+          type: 'error',
+          message: `Nenhuma mensagem foi enviada (${r.failed} falha(s)). Verifique o menu Histórico para ver o motivo detalhado.`
+        });
+      } else if (r.sent === 0 && r.skipped === 0 && r.failed === 0) {
+        setFeedback({
+          type: 'success',
+          message: 'Processamento concluído. Nenhum cliente com fatura no período da régua programada para hoje.'
+        });
+      } else {
+        setFeedback({
+          type: 'success',
+          message: `Disparo concluído: ${r.sent} mensagens enviadas, ${r.skipped} já enviadas anteriormente, ${r.failed} falhas.`
+        });
+      }
     } catch (error: any) {
       setFeedback({
         type: 'error',
