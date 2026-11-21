@@ -153,13 +153,34 @@ export class CustomerService {
   }
 
   /**
-   * Normaliza telefone (apenas números, adicionando DDI 55 se omitido em 10/11 dígitos)
+   * Normaliza telefone (apenas números, adicionando DDI 55 se omitido em 10/11 dígitos brasileiros e preservando internacionais)
    */
   private normalizePhone(phone: string): string {
     let cleanPhone = String(phone || '').replace(/\D/g, '');
-    if ((cleanPhone.length === 10 || cleanPhone.length === 11) && !cleanPhone.startsWith('55')) {
-      cleanPhone = `55${cleanPhone}`;
+
+    // Caso A: Número dos EUA que recebeu o DDI 55 indevidamente
+    if (cleanPhone.length === 13 && cleanPhone.startsWith('551') && cleanPhone[4] !== '9') {
+      cleanPhone = cleanPhone.slice(2);
     }
+
+    // Caso B: Número dos EUA/Canadá de 11 dígitos iniciando com 1 e área válida
+    if (cleanPhone.length === 11 && cleanPhone.startsWith('1') && cleanPhone[2] !== '9') {
+      return cleanPhone;
+    }
+
+    // Caso C: Número internacional que já possui DDI
+    if (cleanPhone.length >= 11 && !cleanPhone.startsWith('55')) {
+      if (cleanPhone.length === 11 && cleanPhone[2] === '9') {
+        return `55${cleanPhone}`;
+      }
+      return cleanPhone;
+    }
+
+    // Caso D: Número nacional sem DDI de 10 dígitos (DDD + 8 dígitos)
+    if (cleanPhone.length === 10 && !cleanPhone.startsWith('55')) {
+      return `55${cleanPhone}`;
+    }
+
     return cleanPhone;
   }
 

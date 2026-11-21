@@ -274,7 +274,9 @@ export const Customers: React.FC<CustomersProps> = () => {
       setSendMsgModalOpen(false);
       fetchCustomers();
     } catch (error: any) {
-      alert(error.response?.data?.error || error.message || 'Erro ao enviar mensagem.');
+      const errData = error.response?.data?.error || error.response?.data?.message || error.message || 'Erro ao enviar mensagem.';
+      const formattedErr = typeof errData === 'object' ? (errData.message || JSON.stringify(errData)) : String(errData);
+      alert(formattedErr);
     } finally {
       setIsSendingManual(false);
     }
