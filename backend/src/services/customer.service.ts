@@ -1,6 +1,7 @@
 import { prisma } from '../config/index.js';
 import { CustomerStatus, RecurrenceType } from '../types/index.js';
 import { startOfDay, endOfDay, addDays, isBefore } from 'date-fns';
+import { normalizeDateToNoonUtc, formatDateToBr } from '../utils/date.util.js';
 
 export interface CustomerFilterParams {
   search?: string;
@@ -240,19 +241,7 @@ export class CustomerService {
   }
 
   private parseFlexibleDate(val: unknown): Date {
-    if (val instanceof Date && !isNaN(val.getTime())) return val;
-    const raw = String(val || '').trim();
-    if (!raw) return startOfDay(new Date());
-
-    const brMatch = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-    if (brMatch) {
-      const [, dd, mm, yyyy] = brMatch;
-      return new Date(`${yyyy}-${mm}-${dd}T00:00:00.000Z`);
-    }
-
-    const parsed = new Date(raw);
-    if (!isNaN(parsed.getTime())) return parsed;
-    throw new Error(`Data de vencimento inválida: "${raw}"`);
+    return normalizeDateToNoonUtc(val as any);
   }
 
   private parseFlexibleAmount(val: unknown): number | null {
@@ -388,7 +377,7 @@ export class CustomerService {
       throw new Error('Número de telefone inválido. Informe DDD e número com DDI.');
     }
 
-    const dueDate = new Date(data.dueDate);
+    const dueDate = normalizeDateToNoonUtc(data.dueDate);
 
     return await prisma.customer.create({
       data: {
@@ -426,7 +415,7 @@ export class CustomerService {
       data: {
         ...(data.name ? { name: data.name.trim() } : {}),
         ...(data.phone ? { phone: cleanPhone } : {}),
-        ...(data.dueDate ? { dueDate: new Date(data.dueDate) } : {}),
+        ...(data.dueDate ? { dueDate: normalizeDateToNoonUtc(data.dueDate) } : {}),
         ...(data.recurrence ? { recurrence: data.recurrence } : {}),
         ...(data.amount !== undefined ? { amount: data.amount ? Number(data.amount) : null } : {}),
         ...(data.whatsappId ? { whatsappId: data.whatsappId } : {}),
@@ -481,7 +470,7 @@ export class CustomerService {
     const formattedContacts = customers.map((c) => ({
       name: c.name,
       phone: c.phone,
-      dueDate: new Date(c.dueDate).toISOString().split('T')[0],
+      dueDate: formatDateToBr(c.dueDate),
       recurrence: c.recurrence,
       amount: c.amount !== null && c.amount !== undefined ? Number(c.amount) : null,
       status: c.status,

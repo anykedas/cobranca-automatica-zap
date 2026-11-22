@@ -16,6 +16,7 @@ import {
 import { StatCard } from '../components/StatCard.js';
 import { DashboardStats, Customer, Payment } from '../types/index.js';
 import api from '../services/api.js';
+import { formatDateOnly } from '../utils/date.js';
 
 interface DashboardProps {
   onNavigateToTab: (tab: string) => void;
@@ -155,7 +156,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigateToTab, onOpenPay
                         <span>{cust.phone}</span>
                         <span>•</span>
                         <span className="text-rose-600 font-medium">
-                          Venceu em {new Date(cust.dueDate).toLocaleDateString('pt-BR')}
+                          Venceu em {formatDateOnly(cust.dueDate)}
                         </span>
                       </p>
                     </div>

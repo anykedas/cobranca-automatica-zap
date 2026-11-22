@@ -25,6 +25,7 @@ import { Modal } from '../components/Modal.js';
 import { ContactsBackupPanel } from '../components/ContactsBackupPanel.js';
 import { Customer, WhatsAppInstance, RecurrenceType, CustomerStatus, Payment, MessageHistory } from '../types/index.js';
 import api from '../services/api.js';
+import { formatDateOnly, toDateInputValue, calculateDaysDifference } from '../utils/date.js';
 
 interface CustomersProps {
   onTriggerPaymentModal?: (customer: Customer) => void;
@@ -70,7 +71,7 @@ export const Customers: React.FC<CustomersProps> = () => {
   }>({
     name: '',
     phone: '',
-    dueDate: new Date().toISOString().split('T')[0],
+    dueDate: toDateInputValue(new Date()),
     recurrence: 'MENSAL',
     amount: '',
     whatsappId: '',
@@ -81,7 +82,7 @@ export const Customers: React.FC<CustomersProps> = () => {
 
   // Formulário de Pagamento
   const [payAmount, setPayAmount] = useState('');
-  const [payDate, setPayDate] = useState(new Date().toISOString().split('T')[0]);
+  const [payDate, setPayDate] = useState(toDateInputValue(new Date()));
   const [payNotes, setPayNotes] = useState('');
   const [isSubmittingPay, setIsSubmittingPay] = useState(false);
 
@@ -138,7 +139,7 @@ export const Customers: React.FC<CustomersProps> = () => {
     setFormData({
       name: '',
       phone: '',
-      dueDate: new Date().toISOString().split('T')[0],
+      dueDate: toDateInputValue(new Date()),
       recurrence: 'MENSAL',
       amount: '',
       whatsappId: whatsapps.length > 0 ? whatsapps[0].id : '',
@@ -170,7 +171,7 @@ export const Customers: React.FC<CustomersProps> = () => {
     setFormData({
       name: customer.name,
       phone: customer.phone,
-      dueDate: new Date(customer.dueDate).toISOString().split('T')[0],
+      dueDate: toDateInputValue(customer.dueDate),
       recurrence: customer.recurrence,
       amount: customer.amount ? String(customer.amount) : '',
       whatsappId: customer.whatsappId,
@@ -214,8 +215,8 @@ export const Customers: React.FC<CustomersProps> = () => {
   const handleOpenPay = (customer: Customer) => {
     setSelectedCustomer(customer);
     setPayAmount(customer.amount ? String(customer.amount) : '');
-    setPayDate(new Date().toISOString().split('T')[0]);
-    setPayNotes(`Pagamento confirmado referente ao vencimento ${new Date(customer.dueDate).toLocaleDateString('pt-BR')}`);
+    setPayDate(toDateInputValue(new Date()));
+    setPayNotes(`Pagamento confirmado referente ao vencimento ${formatDateOnly(customer.dueDate)}`);
     setPayModalOpen(true);
   };
 
@@ -284,13 +285,7 @@ export const Customers: React.FC<CustomersProps> = () => {
 
   // Renderizador de badge de vencimento
   const renderDueBadge = (dueDateStr: string) => {
-    const dueDate = new Date(dueDateStr);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const dueDay = new Date(dueDate);
-    dueDay.setHours(0, 0, 0, 0);
-
-    const diffDays = Math.ceil((dueDay.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    const diffDays = calculateDaysDifference(dueDateStr);
 
     if (diffDays < 0) {
       return (
@@ -458,7 +453,7 @@ export const Customers: React.FC<CustomersProps> = () => {
                     {/* Vencimento e Badge */}
                     <td className="px-5 py-3.5">
                       <div className="font-semibold text-slate-800">
-                        {new Date(cust.dueDate).toLocaleDateString('pt-BR')}
+                        {formatDateOnly(cust.dueDate)}
                       </div>
                       <div className="mt-1">
                         {renderDueBadge(cust.dueDate)}
@@ -728,7 +723,7 @@ export const Customers: React.FC<CustomersProps> = () => {
         <form onSubmit={handleConfirmPayment} className="space-y-4">
           <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200/60 text-xs text-emerald-900 space-y-1">
             <p className="font-bold text-sm text-emerald-950">{selectedCustomer?.name}</p>
-            <p>Vencimento atual sendo quitado: <strong>{selectedCustomer ? new Date(selectedCustomer.dueDate).toLocaleDateString('pt-BR') : ''}</strong></p>
+            <p>Vencimento atual sendo quitado: <strong>{selectedCustomer ? formatDateOnly(selectedCustomer.dueDate) : ''}</strong></p>
             <p>Recorrência: <strong>{selectedCustomer?.recurrence}</strong></p>
             <p className="text-emerald-700 mt-2">
               ✓ Ao confirmar, a nova data de vencimento será calculada automaticamente e o ciclo de cobrança será reiniciado para evitar cobranças indevidas.
@@ -856,7 +851,7 @@ export const Customers: React.FC<CustomersProps> = () => {
               </div>
               <div>
                 <span className="text-slate-400 block">Vencimento Atual</span>
-                <span className="font-bold text-slate-800">{new Date(customerDetails.dueDate).toLocaleDateString('pt-BR')}</span>
+                <span className="font-bold text-slate-800">{formatDateOnly(customerDetails.dueDate)}</span>
               </div>
               <div>
                 <span className="text-slate-400 block">Recorrência</span>
@@ -879,7 +874,7 @@ export const Customers: React.FC<CustomersProps> = () => {
                     <div key={p.id} className="p-3 text-xs flex items-center justify-between">
                       <div>
                         <span className="font-bold text-emerald-700">R$ {Number(p.amount).toFixed(2)}</span>
-                        <span className="text-slate-500 ml-2">Pago em: {new Date(p.paidAt).toLocaleDateString('pt-BR')}</span>
+                        <span className="text-slate-500 ml-2">Pago em: {formatDateOnly(p.paidAt)}</span>
                       </div>
                       <span className="text-slate-400 text-[11px] truncate max-w-xs">{p.notes}</span>
                     </div>

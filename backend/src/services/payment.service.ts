@@ -1,6 +1,7 @@
 import { prisma } from '../config/index.js';
 import { addMonths, addYears } from 'date-fns';
 import { RecurrenceType } from '../types/index.js';
+import { normalizeDateToNoonUtc, formatDateToBr } from '../utils/date.util.js';
 
 export class PaymentService {
   /**
@@ -8,18 +9,25 @@ export class PaymentService {
    */
   calculateNextDueDate(currentDueDate: Date, recurrence: RecurrenceType): Date {
     const baseDate = new Date(currentDueDate);
+    let nextDate: Date;
     switch (recurrence) {
       case 'MENSAL':
-        return addMonths(baseDate, 1);
+        nextDate = addMonths(baseDate, 1);
+        break;
       case 'TRIMESTRAL':
-        return addMonths(baseDate, 3);
+        nextDate = addMonths(baseDate, 3);
+        break;
       case 'SEMESTRAL':
-        return addMonths(baseDate, 6);
+        nextDate = addMonths(baseDate, 6);
+        break;
       case 'ANUAL':
-        return addYears(baseDate, 1);
+        nextDate = addYears(baseDate, 1);
+        break;
       default:
-        return addMonths(baseDate, 1);
+        nextDate = addMonths(baseDate, 1);
+        break;
     }
+    return normalizeDateToNoonUtc(nextDate);
   }
 
   /**
@@ -51,7 +59,7 @@ export class PaymentService {
           amount: paidAmount,
           paidAt: paidAt,
           dueDateReference: currentDueDate,
-          notes: data?.notes || `Pagamento registrado com sucesso. Próximo ciclo: ${nextDueDate.toLocaleDateString('pt-BR')}`
+          notes: data?.notes || `Pagamento registrado com sucesso. Próximo ciclo: ${formatDateToBr(nextDueDate)}`
         }
       });
 

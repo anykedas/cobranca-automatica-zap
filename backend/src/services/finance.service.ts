@@ -8,6 +8,7 @@ import {
   addYears,
   differenceInDays 
 } from 'date-fns';
+import { normalizeDateToNoonUtc, formatDateToBr } from '../utils/date.util.js';
 
 export interface FinanceStatsFilter {
   whatsappId?: string;
@@ -376,7 +377,7 @@ export class FinanceService {
     whatsappId?: string | null;
     recurrence?: any;
   }) {
-    const dueDate = new Date(data.dueDate);
+    const dueDate = normalizeDateToNoonUtc(data.dueDate);
     const isPaid = data.status === 'PAID';
     const paidAt = isPaid ? (data.paidAt ? new Date(data.paidAt) : new Date()) : null;
 
@@ -419,7 +420,7 @@ export class FinanceService {
     if (data.category !== undefined) updateData.category = data.category;
     if (data.description !== undefined) updateData.description = data.description;
     if (data.amount !== undefined) updateData.amount = Number(data.amount);
-    if (data.dueDate !== undefined) updateData.dueDate = new Date(data.dueDate);
+    if (data.dueDate !== undefined) updateData.dueDate = normalizeDateToNoonUtc(data.dueDate);
     if (data.paidAt !== undefined) updateData.paidAt = data.paidAt ? new Date(data.paidAt) : null;
     if (data.status !== undefined) updateData.status = data.status;
     if (data.notes !== undefined) updateData.notes = data.notes;
@@ -496,11 +497,11 @@ export class FinanceService {
           category: expense.category,
           description: expense.description,
           amount: expense.amount,
-          dueDate: nextDueDate,
+          dueDate: normalizeDateToNoonUtc(nextDueDate),
           status: 'PENDING',
           whatsappId: expense.whatsappId,
           recurrence: expense.recurrence,
-          notes: `Gerado automaticamente via recorrência ${expense.recurrence} após quitação em ${paidAt.toLocaleDateString('pt-BR')}`
+          notes: `Gerado automaticamente via recorrência ${expense.recurrence} após quitação em ${formatDateToBr(paidAt)}`
         }
       });
     }

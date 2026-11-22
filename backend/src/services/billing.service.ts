@@ -3,6 +3,7 @@ import { evolutionService } from './evolution.service.js';
 import { whatsAppService } from './whatsapp.service.js';
 import { BillingStage } from '../types/index.js';
 import { format, startOfDay, addDays, subDays, differenceInCalendarDays } from 'date-fns';
+import { formatDateToBr } from '../utils/date.util.js';
 
 export interface BillingConfigMap {
   DAYS_BEFORE_DUE: number;
@@ -95,7 +96,7 @@ export class BillingService {
     const rawFirstName = cleanName.split(' ')[0] || cleanName;
     const formattedFirstName = capitalize(rawFirstName);
 
-    const formattedDate = format(new Date(customer.dueDate), 'dd/MM/yyyy');
+    const formattedDate = formatDateToBr(customer.dueDate);
     const formattedAmount = customer.amount
       ? Number(customer.amount).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
       : '0,00';

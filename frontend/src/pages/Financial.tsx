@@ -30,6 +30,7 @@ import {
   ExpenseStatus
 } from '../types/index.js';
 import api from '../services/api.js';
+import { formatDateOnly, toDateInputValue } from '../utils/date.js';
 
 export const Financial: React.FC = () => {
   const currentDate = new Date();
@@ -73,7 +74,7 @@ export const Financial: React.FC = () => {
     name: '',
     category: 'Chips / Telefonia',
     amount: '',
-    dueDate: new Date().toISOString().split('T')[0],
+    dueDate: toDateInputValue(new Date()),
     whatsappId: 'all',
     recurrence: 'MENSAL',
     status: 'PENDING',
@@ -81,7 +82,7 @@ export const Financial: React.FC = () => {
   });
 
   // Formulário Quitação Despesa
-  const [payExpenseDate, setPayExpenseDate] = useState(new Date().toISOString().split('T')[0]);
+  const [payExpenseDate, setPayExpenseDate] = useState(toDateInputValue(new Date()));
   const [payExpenseNotes, setPayExpenseNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -140,8 +141,7 @@ export const Financial: React.FC = () => {
 
   // Formatação de Data
   const formatDate = (dateStr: string | undefined | null) => {
-    if (!dateStr) return '-';
-    return new Date(dateStr).toLocaleDateString('pt-BR');
+    return formatDateOnly(dateStr);
   };
 
   // Criar Despesa
@@ -171,7 +171,7 @@ export const Financial: React.FC = () => {
         name: '',
         category: 'Chips / Telefonia',
         amount: '',
-        dueDate: new Date().toISOString().split('T')[0],
+        dueDate: toDateInputValue(new Date()),
         whatsappId: 'all',
         recurrence: 'MENSAL',
         status: 'PENDING',
