@@ -19,7 +19,8 @@ import {
   CheckCircle2,
   FileText,
   RotateCw,
-  Database
+  Database,
+  X
 } from 'lucide-react';
 import { Modal } from '../components/Modal.js';
 import { ContactsBackupPanel } from '../components/ContactsBackupPanel.js';
@@ -38,6 +39,7 @@ export const Customers: React.FC<CustomersProps> = () => {
 
   // Filtros e Busca
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [dueFilter, setDueFilter] = useState<'ALL' | 'OVERDUE' | 'TODAY' | 'UPCOMING_3' | 'UPCOMING_7'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
   const [whatsappFilter, setWhatsappFilter] = useState<string>('ALL');
@@ -95,7 +97,7 @@ export const Customers: React.FC<CustomersProps> = () => {
     setIsLoading(true);
     try {
       const params = new URLSearchParams();
-      if (search.trim()) params.append('search', search.trim());
+      if (debouncedSearch.trim()) params.append('search', debouncedSearch.trim());
       if (dueFilter !== 'ALL') params.append('dueFilter', dueFilter);
       if (statusFilter !== 'ALL') params.append('status', statusFilter);
       if (whatsappFilter !== 'ALL') params.append('whatsappId', whatsappFilter);
@@ -130,9 +132,17 @@ export const Customers: React.FC<CustomersProps> = () => {
     fetchWhatsapps();
   }, []);
 
+  // Debounce da busca textual para digitação fluida sem requisições concorrentes
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
   useEffect(() => {
     fetchCustomers();
-  }, [search, dueFilter, statusFilter, whatsappFilter, page]);
+  }, [debouncedSearch, dueFilter, statusFilter, whatsappFilter, page]);
 
   // Abertura do modal de criação
   const handleOpenCreate = () => {
@@ -331,8 +341,18 @@ export const Customers: React.FC<CustomersProps> = () => {
               placeholder="Pesquisar por nome ou número com DDD..."
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white text-slate-800"
+              className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white text-slate-800"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => { setSearch(''); setPage(1); }}
+                className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 transition-colors"
+                title="Limpar busca"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
           {/* Filtros Selecionáveis */}

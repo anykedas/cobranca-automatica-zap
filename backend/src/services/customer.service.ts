@@ -39,10 +39,36 @@ export class CustomerService {
     if (params.search && params.search.trim() !== '') {
       const searchClean = params.search.trim();
       const phoneDigits = searchClean.replace(/\D/g, '');
-      where.OR = [
-        { name: { contains: searchClean, mode: 'insensitive' } },
-        ...(phoneDigits ? [{ phone: { contains: phoneDigits } }] : [])
-      ];
+      const hasLetters = /[a-zA-Z]/.test(searchClean);
+
+      if (hasLetters) {
+        // Se a busca contém letras (ex: "dr8grwvwbf", "p2 - 436", "class"), é busca por nome/identificador
+        const words = searchClean.split(/[\s\-]+/).filter((w) => w.length > 0);
+        if (words.length > 1) {
+          where.OR = [
+            { name: { contains: searchClean, mode: 'insensitive' } },
+            {
+              AND: words.map((w) => ({
+                name: { contains: w, mode: 'insensitive' }
+              }))
+            }
+          ];
+        } else {
+          where.name = { contains: searchClean, mode: 'insensitive' };
+        }
+      } else {
+        // Se NÃO contém letras (ex: "997134555", "(11) 98888-7777", "8833613950554")
+        const orConditions: any[] = [
+          { name: { contains: searchClean, mode: 'insensitive' } }
+        ];
+
+        // Apenas pesquisa no telefone se tiver ao menos 4 dígitos para evitar que dígitos isolados tragam quase todos os clientes
+        if (phoneDigits.length >= 4) {
+          orConditions.push({ phone: { contains: phoneDigits } });
+        }
+
+        where.OR = orConditions;
+      }
     }
 
     // Filtro de status

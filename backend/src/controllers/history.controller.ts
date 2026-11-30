@@ -26,11 +26,20 @@ export class HistoryController {
 
     if (search && (search as string).trim() !== '') {
       const searchClean = (search as string).trim();
-      where.OR = [
-        { phone: { contains: searchClean.replace(/\D/g, '') } },
+      const phoneDigits = searchClean.replace(/\D/g, '');
+      const hasLetters = /[a-zA-Z]/.test(searchClean);
+
+      const orConditions: any[] = [
         { message: { contains: searchClean, mode: 'insensitive' } },
         { customer: { name: { contains: searchClean, mode: 'insensitive' } } }
       ];
+
+      // Apenas pesquisa no telefone se NÃO tiver letras e tiver ao menos 4 dígitos
+      if (!hasLetters && phoneDigits.length >= 4) {
+        orConditions.push({ phone: { contains: phoneDigits } });
+      }
+
+      where.OR = orConditions;
     }
 
     const [total, items] = await Promise.all([
