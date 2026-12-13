@@ -20,7 +20,7 @@ Aplicação web para organizar clientes, vencimentos, pagamentos, despesas e o h
 | Camada | Tecnologia |
 | --- | --- |
 | Interface | React 18, TypeScript, Vite e Tailwind CSS |
-| API | Node.js 20, TypeScript, Express e Zod |
+| API | Node.js 22, TypeScript, Express e Zod |
 | Persistência | PostgreSQL 16 e Prisma ORM |
 | Servidor web | Nginx |
 | Execução | Docker e Docker Compose |
