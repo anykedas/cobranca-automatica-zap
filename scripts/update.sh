@@ -1,37 +1,56 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# SCRIPT DE ATUALIZAÇÃO SEGURA DO SISTEMA - COBRAZAP PRO
-# ==============================================================================
+# Atualização com backup preventivo e verificação de saúde.
 
-set -e
+set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
 
-echo "========================================================"
-echo "Iniciando atualização do sistema..."
-echo "========================================================"
-
-# 1. Gerar backup preventivo antes de atualizar
-echo "[1/4] Criando backup preventivo de segurança..."
-bash "${PROJECT_DIR}/scripts/backup.sh" || echo "Aviso: Backup preventivo falhou, continuando com cuidado..."
-
-# 2. Atualizar código via git (se aplicável)
-if [ -d .git ]; then
-  echo "[2/4] Buscando atualizações do repositório Git..."
-  git pull origin main || true
+if [ -f .env ]; then
+  set -a
+  source .env
+  set +a
 fi
 
-# 3. Baixar imagens Docker atualizadas e recompilar containers
-echo "[3/4] Recompilando containers da aplicação..."
-docker compose pull postgres redis evolution-api || true
-docker compose up -d --build
+echo "[1/6] Criando backup preventivo..."
+bash "${PROJECT_DIR}/scripts/backup.sh"
 
-# 4. Verificar status dos containers
-echo "[4/4] Verificando integridade dos containers..."
-sleep 5
+if [ -d .git ]; then
+  echo "[2/6] Atualizando código..."
+  git pull --ff-only origin main
+else
+  echo "[2/6] Diretório sem Git; mantendo o código local."
+fi
+
+echo "[3/6] Atualizando imagem PostgreSQL..."
+docker compose pull postgres
+
+echo "[4/6] Construindo backend e frontend..."
+docker compose build backend frontend
+
+echo "[5/6] Aplicando schema e iniciando serviços..."
+docker compose up -d postgres
+for attempt in $(seq 1 30); do
+  if docker compose exec -T postgres pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
+    break
+  fi
+  if [ "$attempt" -eq 30 ]; then
+    echo "PostgreSQL não ficou saudável a tempo."
+    exit 1
+  fi
+  sleep 2
+done
+docker compose run --rm --no-deps --entrypoint prisma backend db push
+docker compose up -d --remove-orphans
+
+echo "[6/6] Aguardando healthchecks..."
+for service in postgres backend frontend; do
+  status=$(docker inspect --format '{{.State.Health.Status}}' "cobranca_${service}")
+  if [ "$status" != "healthy" ]; then
+    echo "Serviço ${service} não está saudável: ${status}"
+    exit 1
+  fi
+done
+
 docker compose ps
-
-echo "========================================================"
-echo "Atualização finalizada com sucesso! Todos os dados e volumes foram preservados."
-echo "========================================================"
+echo "Atualização concluída. O volume PostgreSQL foi preservado."

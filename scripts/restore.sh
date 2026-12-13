@@ -1,20 +1,10 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# SCRIPT DE RESTAURAÇÃO DE BACKUP - SISTEMA DE COBRANÇA WHATSAPP
-# ==============================================================================
+# Restaura o banco PostgreSQL após confirmação explícita do operador.
 
-set -e
+set -euo pipefail
 
-if [ -z "$1" ]; then
-  echo "Uso: bash scripts/restore.sh <caminho_do_arquivo.tar.gz>"
-  echo "Exemplo: bash scripts/restore.sh ./backups/backup_20261106_120000.tar.gz"
-  exit 1
-fi
-
-BACKUP_FILE="$1"
-
-if [ ! -f "$BACKUP_FILE" ]; then
-  echo "[ERRO] Arquivo de backup não encontrado: $BACKUP_FILE"
+if [ -z "${1:-}" ] || [ ! -f "$1" ]; then
+  echo "Uso: bash scripts/restore.sh <arquivo_backup.tar.gz>"
   exit 1
 fi
 
@@ -22,57 +12,35 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
 
 if [ -f .env ]; then
+  set -a
   source .env
+  set +a
 fi
 
-DB_USER=${DB_USER:-cobranca_user}
-DB_NAME=${DB_NAME:-cobrancadb}
+DB_USER=${DB_USER:?DB_USER ausente no .env}
+DB_NAME=${DB_NAME:?DB_NAME ausente no .env}
+mkdir -p backups
+TEMP_DIR=$(mktemp -d "${PROJECT_DIR}/backups/.restore.XXXXXX")
+trap 'rm -rf "$TEMP_DIR"' EXIT
 
-TEMP_RESTORE_DIR="${PROJECT_DIR}/backups/temp_restore"
-rm -rf "$TEMP_RESTORE_DIR"
-mkdir -p "$TEMP_RESTORE_DIR"
-
-echo "========================================================"
-echo "Iniciando restauração de backup..."
-echo "Arquivo: $BACKUP_FILE"
-echo "========================================================"
-
-read -p "AVISO: A restauração substituirá os dados atuais do banco de dados. Deseja continuar? (s/N): " CONFIRM
+read -r -p "ATENÇÃO: os dados atuais do banco serão substituídos. Continuar? (s/N): " CONFIRM
 if [[ ! "$CONFIRM" =~ ^[sS]$ ]]; then
-  echo "Restauração cancelada pelo usuário."
+  echo "Restauração cancelada."
   exit 0
 fi
 
-# Descompactar
-echo "[1/3] Extraindo arquivos do backup..."
-tar -xzf "$BACKUP_FILE" -C "$TEMP_RESTORE_DIR"
-
-EXTRACTED_FOLDER=$(find "$TEMP_RESTORE_DIR" -maxdepth 1 -type d -name "temp_*" | head -n 1)
-
-if [ -z "$EXTRACTED_FOLDER" ] || [ ! -f "${EXTRACTED_FOLDER}/database_dump.sql" ]; then
-  echo "[ERRO] O arquivo database_dump.sql não foi localizado dentro do arquivo de backup."
-  rm -rf "$TEMP_RESTORE_DIR"
+tar -xzf "$1" -C "$TEMP_DIR"
+DUMP_FILE=$(find "$TEMP_DIR" -type f -name "database.dump" -print -quit)
+if [ -z "$DUMP_FILE" ]; then
+  echo "Dump PostgreSQL não encontrado no arquivo."
   exit 1
 fi
 
-# Restaurar banco PostgreSQL
-echo "[2/3] Restaurando dados no PostgreSQL..."
-docker exec -i cobranca_postgres psql -U "$DB_USER" -d "$DB_NAME" < "${EXTRACTED_FOLDER}/database_dump.sql"
+echo "Restaurando PostgreSQL..."
+docker cp "$DUMP_FILE" cobranca_postgres:/tmp/cobranca-restore.dump
+docker exec cobranca_postgres pg_restore --clean --if-exists -U "$DB_USER" -d "$DB_NAME" /tmp/cobranca-restore.dump
+docker exec cobranca_postgres rm -f /tmp/cobranca-restore.dump
 
-# Restaurar .env caso solicitado
-if [ -f "${EXTRACTED_FOLDER}/.env.backup" ] && [ ! -f .env ]; then
-  echo "Restaurando arquivo .env do backup..."
-  cp "${EXTRACTED_FOLDER}/.env.backup" .env
-fi
-
-# Reiniciar containers para recarregar o estado
-echo "[3/3] Reiniciando containers da aplicação..."
-docker compose restart backend evolution-api
-
-# Limpeza
-rm -rf "$TEMP_RESTORE_DIR"
-
-echo "========================================================"
-echo "Restauração concluída com sucesso!"
-echo "O banco de dados e as instâncias foram restabelecidos."
-echo "========================================================"
+echo "Reiniciando backend e frontend..."
+docker compose restart backend frontend
+echo "Restauração concluída."

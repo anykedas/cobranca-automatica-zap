@@ -33,7 +33,6 @@ export const MessageHistory: React.FC = () => {
   // Modal de Detalhes da Mensagem
   const [selectedMsg, setSelectedMsg] = useState<IMessageHistory | null>(null);
   const [detailsModalOpen, setDetailsModalOpen] = useState(false);
-  const [isRetrying, setIsRetrying] = useState(false);
 
   const fetchMessages = async () => {
     setIsLoading(true);
@@ -65,19 +64,7 @@ export const MessageHistory: React.FC = () => {
     setDetailsModalOpen(true);
   };
 
-  const handleRetry = async (historyId: string) => {
-    try {
-      setIsRetrying(true);
-      const res = await api.post(`/billing/retry/${historyId}`);
-      alert(res.data.message);
-      setDetailsModalOpen(false);
-      fetchMessages();
-    } catch (error: any) {
-      alert(error.response?.data?.error || 'Erro ao reenviar mensagem.');
-    } finally {
-      setIsRetrying(false);
-    }
-  };
+
 
   const renderStatusBadge = (status: MessageStatus) => {
     switch (status) {
@@ -86,7 +73,7 @@ export const MessageHistory: React.FC = () => {
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-            Enviada
+            Contato realizado
           </span>
         );
       case 'FAILED':
@@ -94,6 +81,13 @@ export const MessageHistory: React.FC = () => {
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">
             <AlertCircle className="w-3 h-3 text-rose-600" />
             Falha
+          </span>
+        );
+      case 'OPENED':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">
+            <Clock className="w-3 h-3 text-blue-600" />
+            WhatsApp acionado
           </span>
         );
       case 'PENDING':
@@ -124,7 +118,7 @@ export const MessageHistory: React.FC = () => {
       case 'AFTER_DUE':
         return <span className="text-xs font-medium text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md">Atraso / Pendência</span>;
       case 'MANUAL':
-        return <span className="text-xs font-medium text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md">Disparo Manual</span>;
+        return <span className="text-xs font-medium text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md">Contato Manual</span>;
       default:
         return <span>{stage}</span>;
     }
@@ -156,7 +150,8 @@ export const MessageHistory: React.FC = () => {
               className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
               <option value="ALL">Status: Todos</option>
-              <option value="SENT">Enviadas</option>
+              <option value="SENT">Contatos realizados</option>
+              <option value="OPENED">WhatsApp acionado</option>
               <option value="FAILED">Com Falha</option>
               <option value="PENDING">Pendentes</option>
               <option value="CANCELLED">Canceladas</option>
@@ -194,7 +189,7 @@ export const MessageHistory: React.FC = () => {
               <tr>
                 <th className="px-5 py-3.5">Data / Horário</th>
                 <th className="px-5 py-3.5">Cliente & Destino</th>
-                <th className="px-5 py-3.5">WhatsApp Emissor</th>
+                <th className="px-5 py-3.5">Canal</th>
                 <th className="px-5 py-3.5">Etapa</th>
                 <th className="px-5 py-3.5">Mensagem</th>
                 <th className="px-5 py-3.5">Status</th>
@@ -238,8 +233,7 @@ export const MessageHistory: React.FC = () => {
                     {/* WhatsApp */}
                     <td className="px-5 py-3.5 text-xs text-slate-600 whitespace-nowrap">
                       <div className="flex items-center gap-1.5 font-medium">
-                        <Smartphone className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{m.whatsapp?.name || 'Removido'}</span>
+                        <span>{m.stage === 'MANUAL' ? 'WhatsApp manual' : 'Registro anterior'}</span>
                       </div>
                     </td>
 
@@ -308,7 +302,7 @@ export const MessageHistory: React.FC = () => {
       <Modal
         isOpen={detailsModalOpen}
         onClose={() => setDetailsModalOpen(false)}
-        title="Detalhes do Envio e Auditoria"
+        title="Detalhes do Contato e Auditoria"
         maxWidth="md"
       >
         {selectedMsg && (
@@ -323,9 +317,7 @@ export const MessageHistory: React.FC = () => {
                 <span className="font-bold text-slate-800 font-mono">{selectedMsg.phone}</span>
               </div>
               <div>
-                <span className="text-slate-400 block">WhatsApp Utilizado</span>
-                <span className="font-bold text-slate-800">{selectedMsg.whatsapp?.name || 'N/A'}</span>
-              </div>
+                </div>
               <div>
                 <span className="text-slate-400 block">Status Atual</span>
                 <div className="mt-0.5">{renderStatusBadge(selectedMsg.status)}</div>
@@ -333,7 +325,7 @@ export const MessageHistory: React.FC = () => {
             </div>
 
             <div>
-              <span className="font-semibold text-slate-700 block mb-1">Texto Enviado:</span>
+              <span className="font-semibold text-slate-700 block mb-1">Mensagem registrada:</span>
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-[11px] whitespace-pre-wrap leading-relaxed text-slate-800">
                 {selectedMsg.message}
               </div>
@@ -346,7 +338,7 @@ export const MessageHistory: React.FC = () => {
               </div>
             )}
 
-            <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+            <div className="flex items-center justify-end pt-3 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setDetailsModalOpen(false)}
@@ -355,15 +347,7 @@ export const MessageHistory: React.FC = () => {
                 Fechar
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleRetry(selectedMsg.id)}
-                disabled={isRetrying}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 flex items-center gap-1.5 shadow-xs disabled:opacity-60"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{isRetrying ? 'Reenviando...' : 'Tentar Reenviar Mensagem'}</span>
-              </button>
+
             </div>
           </div>
         )}

@@ -12,7 +12,7 @@ export function errorHandler(
   if (err instanceof ZodError) {
     res.status(400).json({
       error: 'Dados inválidos fornecidos.',
-      details: err.errors.map(e => ({
+      details: err.issues.map(e => ({
         campo: e.path.join('.'),
         mensagem: e.message
       }))

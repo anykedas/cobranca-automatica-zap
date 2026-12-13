@@ -8,6 +8,7 @@ interface StatCardProps {
   variant?: 'emerald' | 'blue' | 'amber' | 'rose' | 'indigo' | 'purple' | 'slate';
   description?: string;
   badge?: string;
+  onClick?: () => void;
 }
 
 export const StatCard: React.FC<StatCardProps> = ({
@@ -16,7 +17,8 @@ export const StatCard: React.FC<StatCardProps> = ({
   icon: Icon,
   variant = 'emerald',
   description,
-  badge
+  badge,
+  onClick
 }) => {
   const variantStyles = {
     emerald: {
@@ -57,7 +59,7 @@ export const StatCard: React.FC<StatCardProps> = ({
   }[variant];
 
   return (
-    <div className={`bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm transition-all duration-200 hover:shadow-md ${variantStyles.border}`}>
+    <button type="button" onClick={onClick} className="w-full text-left bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2">
       <div className="flex items-center justify-between">
         <span className="text-sm font-medium text-slate-500">{title}</span>
         <div className={`p-2.5 rounded-xl ${variantStyles.bg}`}>
@@ -75,6 +77,6 @@ export const StatCard: React.FC<StatCardProps> = ({
       {description && (
         <p className="mt-1 text-xs text-slate-400">{description}</p>
       )}
-    </div>
+    </button>
   );
 };

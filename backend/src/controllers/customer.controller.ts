@@ -8,7 +8,7 @@ const customerSchema = z.object({
   dueDate: z.string().or(z.date()),
   recurrence: z.enum(['MENSAL', 'TRIMESTRAL', 'SEMESTRAL', 'ANUAL']),
   amount: z.number().nullable().optional(),
-  whatsappId: z.string().uuid('ID de WhatsApp inválido'),
+  whatsappId: z.string().uuid('ID de WhatsApp inválido').optional(),
   customMessage: z.string().nullable().optional(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   notes: z.string().nullable().optional()
@@ -25,12 +25,13 @@ const importCustomersSchema = z.object({
 
 export class CustomerController {
   async list(req: Request, res: Response): Promise<void> {
-    const { search, status, dueFilter, whatsappId, page, limit } = req.query;
+    const { search, status, dueFilter, contactFilter, whatsappId, page, limit } = req.query;
 
     const result = await customerService.listCustomers({
       search: search as string,
       status: status as any,
       dueFilter: dueFilter as any,
+      contactFilter: contactFilter as any,
       whatsappId: whatsappId as string,
       page: page ? parseInt(page as string, 10) : 1,
       limit: limit ? parseInt(limit as string, 10) : 20

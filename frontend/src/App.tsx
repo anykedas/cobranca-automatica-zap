@@ -5,21 +5,23 @@ import { Header } from './components/Header.js';
 import { Login } from './pages/Login.js';
 import { Dashboard } from './pages/Dashboard.js';
 import { Customers } from './pages/Customers.js';
-import { WhatsAppNumbers } from './pages/WhatsAppNumbers.js';
 import { BillingRules } from './pages/BillingRules.js';
 import { Financial } from './pages/Financial.js';
 import { MessageHistory } from './pages/MessageHistory.js';
 import { SettingsPage } from './pages/Settings.js';
 import { BackupPage } from './pages/Backup.js';
+import { ContactCenter } from './pages/ContactCenter.js';
 import { Modal } from './components/Modal.js';
 import { Customer } from './types/index.js';
 import api from './services/api.js';
 
 export function App() {
   const { isAuthenticated, isLoading } = useAuth();
-  const [currentTab, setCurrentTab] = useState('dashboard');
+  const isStandalonePwa = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
+  const [currentTab, setCurrentTab] = useState(isStandalonePwa ? 'contatos' : 'dashboard');
+  const [customerNavigationFilter, setCustomerNavigationFilter] = useState<{ dueFilter?: 'ALL' | 'OVERDUE' | 'TODAY' | 'TOMORROW'; contactFilter?: 'ALL' | 'AWAITING' | 'SENT_TODAY'; statusFilter?: 'ALL' | 'ACTIVE' | 'INACTIVE' }>({});
+  const navigateToCustomers = (filters: { dueFilter?: 'ALL' | 'OVERDUE' | 'TODAY' | 'TOMORROW'; contactFilter?: 'ALL' | 'AWAITING' | 'SENT_TODAY'; statusFilter?: 'ALL' | 'ACTIVE' | 'INACTIVE' }) => { setCustomerNavigationFilter(filters); setCurrentTab('clientes'); };
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [isTriggeringBilling, setIsTriggeringBilling] = useState(false);
 
   // Modal Global de Pagamento (pode ser acionado tanto pelo Dashboard quanto por Clientes)
   const [payModalCustomer, setPayModalCustomer] = useState<Customer | null>(null);
@@ -57,24 +59,7 @@ export function App() {
     }
   };
 
-  const handleGlobalTriggerBilling = async () => {
-    try {
-      setIsTriggeringBilling(true);
-      const res = await api.post('/billing/run-now');
-      const r = res.data.result;
-      if (r.failed > 0 && r.sent === 0) {
-        alert(`Atenção: Nenhuma mensagem enviada (${r.failed} falha(s)). Verifique a aba Histórico para ver o motivo da falha.`);
-      } else if (r.sent === 0 && r.skipped === 0 && r.failed === 0) {
-        alert('Nenhum cliente com fatura para envio hoje dentro das regras configuradas.');
-      } else {
-        alert(`Disparo concluído: ${r.sent} enviadas com sucesso, ${r.skipped} já enviadas anteriormente, ${r.failed} falhas.`);
-      }
-    } catch (error: any) {
-      alert(error.response?.data?.error || error.response?.data?.message || 'Erro ao disparar cobranças.');
-    } finally {
-      setIsTriggeringBilling(false);
-    }
-  };
+
 
   if (isLoading) {
     return (
@@ -94,8 +79,8 @@ export function App() {
   const tabTitles: Record<string, { title: string; subtitle: string }> = {
     dashboard: { title: 'Dashboard Geral', subtitle: 'Visão consolidada de clientes, vencimentos e envios' },
     clientes: { title: 'Gestão de Clientes', subtitle: 'Cadastro, controle de mensalidades e avanço de ciclos' },
-    whatsapp: { title: 'Números WhatsApp', subtitle: 'Instâncias conectadas, geração de QR Code e sessões' },
-    cobrancas: { title: 'Cobranças & Régua', subtitle: 'Prazos de disparo, janela de horário e mensagens automáticas' },
+    contatos: { title: 'Central de Contatos', subtitle: 'Organize sua sequência de conversas pelo WhatsApp' },
+    cobrancas: { title: 'Modelos de Mensagens', subtitle: 'Textos personalizados para contatos manuais pelo WhatsApp' },
     financeiro: { title: 'Módulo Financeiro & Lucro', subtitle: 'Receitas aprovadas, custos de fornecedores, DRE e inadimplência' },
     historico: { title: 'Histórico de Envios', subtitle: 'Auditoria de mensagens enviadas, entregues e falhas' },
     configuracoes: { title: 'Configurações', subtitle: 'Segurança da conta e diagnóstico do sistema' },
@@ -121,20 +106,18 @@ export function App() {
           title={currentInfo.title}
           subtitle={currentInfo.subtitle}
           onOpenMobileMenu={() => setMobileOpen(true)}
-          onTriggerBillingNow={handleGlobalTriggerBilling}
-          isTriggeringBilling={isTriggeringBilling}
         />
 
         {/* View da Tab Ativa */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8">
           {currentTab === 'dashboard' && (
             <Dashboard 
-              onNavigateToTab={setCurrentTab} 
+              onNavigateToCustomers={navigateToCustomers} 
               onOpenPayModal={handleOpenGlobalPayModal}
             />
           )}
-          {currentTab === 'clientes' && <Customers />}
-          {currentTab === 'whatsapp' && <WhatsAppNumbers />}
+          {currentTab === 'contatos' && <ContactCenter />}
+          {currentTab === 'clientes' && <Customers key={`${customerNavigationFilter.dueFilter || 'ALL'}-${customerNavigationFilter.contactFilter || 'ALL'}-${customerNavigationFilter.statusFilter || 'ALL'}`} initialDueFilter={customerNavigationFilter.dueFilter} initialContactFilter={customerNavigationFilter.contactFilter} initialStatusFilter={customerNavigationFilter.statusFilter} />}
           {currentTab === 'cobrancas' && <BillingRules />}
           {currentTab === 'financeiro' && <Financial />}
           {currentTab === 'historico' && <MessageHistory />}

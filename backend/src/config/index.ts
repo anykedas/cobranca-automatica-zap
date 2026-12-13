@@ -3,13 +3,23 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+const nodeEnv = process.env.NODE_ENV || 'development';
+const jwtSecret = process.env.JWT_SECRET || '';
+
+if (nodeEnv === 'production' && jwtSecret.length < 64) {
+  throw new Error('JWT_SECRET deve conter pelo menos 64 caracteres em produção.');
+}
+
+const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 export const config = {
-  port: parseInt(process.env.PORT || '4000', 10),
-  jwtSecret: process.env.JWT_SECRET || 'super_secreto_chave_jwt_cobranca_whatsapp_2026_mude_em_producao',
-  evolutionApiUrl: (process.env.EVOLUTION_API_URL || 'http://evolution-api:8080').replace(/\/$/, ''),
-  evolutionApiKey: process.env.EVOLUTION_API_KEY || 'evol_key_global_cobranca_segura_2026_whatsapp',
-  nodeEnv: process.env.NODE_ENV || 'development',
-  redisUrl: process.env.REDIS_URL || 'redis://redis:6379'
+  port: Number.parseInt(process.env.PORT || '4000', 10),
+  jwtSecret: jwtSecret || 'development-only-secret-change-before-deployment',
+  nodeEnv,
+  corsOrigins
 };
 
 export const prisma = new PrismaClient();

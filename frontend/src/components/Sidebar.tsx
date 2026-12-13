@@ -2,7 +2,6 @@ import React from 'react';
 import { 
   LayoutDashboard, 
   Users, 
-  Smartphone, 
   SendHorizontal, 
   History, 
   Settings, 
@@ -10,7 +9,8 @@ import {
   LogOut,
   X,
   CreditCard,
-  DollarSign
+  DollarSign,
+  ListChecks
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.js';
 
@@ -32,10 +32,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'clientes', label: 'Clientes', icon: Users },
-    { id: 'whatsapp', label: 'Números WhatsApp', icon: Smartphone },
-    { id: 'cobrancas', label: 'Cobranças', icon: CreditCard },
+    { id: 'contatos', label: 'Central de Contatos', icon: ListChecks },
+    { id: 'cobrancas', label: 'Modelos de Mensagens', icon: CreditCard },
     { id: 'financeiro', label: 'Financeiro & Lucro', icon: DollarSign },
-    { id: 'historico', label: 'Histórico de Envios', icon: History },
+    { id: 'historico', label: 'Histórico de Contatos', icon: History },
     { id: 'configuracoes', label: 'Configurações', icon: Settings },
     { id: 'backup', label: 'Backup & Sistema', icon: Database },
   ];
@@ -67,8 +67,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <SendHorizontal className="w-5 h-5 transform -rotate-12" />
             </div>
             <div>
-              <h1 className="font-bold text-base tracking-tight leading-tight">CobraZap Pro</h1>
-              <span className="text-[11px] text-emerald-400 font-medium">WhatsApp Automation</span>
+              <h1 className="font-bold text-base tracking-tight leading-tight">Cobrança WhatsApp</h1>
+              <span className="text-[11px] text-emerald-400 font-medium">Contato Manual</span>
             </div>
           </div>
           <button 

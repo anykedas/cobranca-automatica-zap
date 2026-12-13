@@ -12,7 +12,7 @@ const loginSchema = z.object({
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Senha atual é obrigatória'),
-  newPassword: z.string().min(6, 'Nova senha deve ter pelo menos 6 caracteres')
+  newPassword: z.string().min(12, 'Nova senha deve ter pelo menos 12 caracteres')
 });
 
 const updateProfileSchema = z.object({
@@ -93,7 +93,7 @@ export class AuthController {
       return;
     }
 
-    const newHash = await bcrypt.hash(newPassword, 10);
+    const newHash = await bcrypt.hash(newPassword, 12);
     await prisma.user.update({
       where: { id: user.id },
       data: { password: newHash }

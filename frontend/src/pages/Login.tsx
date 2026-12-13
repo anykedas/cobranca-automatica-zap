@@ -5,8 +5,8 @@ import { useAuth } from '../context/AuthContext.js';
 
 export const Login: React.FC = () => {
   const { login } = useAuth();
-  const [email, setEmail] = useState('admin@cobranca.com');
-  const [password, setPassword] = useState('Admin@Seguro2026!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,14 +34,14 @@ export const Login: React.FC = () => {
           <div className="inline-flex w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-400 items-center justify-center text-white shadow-lg shadow-emerald-500/30 mb-4 transform -rotate-6">
             <SendHorizontal className="w-8 h-8" />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">CobraZap Pro</h1>
-          <p className="text-slate-400 text-sm mt-1">Gestão e Cobrança Automática via WhatsApp</p>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Cobrança WhatsApp</h1>
+          <p className="text-slate-400 text-sm mt-1">Gestão de clientes, vencimentos e contatos manuais</p>
         </div>
 
         {/* Card Formulário */}
         <div className="bg-white rounded-3xl p-8 shadow-2xl border border-slate-100">
           <h2 className="text-lg font-bold text-slate-800 mb-1">Acesso Administrativo</h2>
-          <p className="text-xs text-slate-500 mb-6">Entre com suas credenciais para gerenciar clientes e envios.</p>
+          <p className="text-xs text-slate-500 mb-6">Entre com suas credenciais para gerenciar clientes, vencimentos e contatos.</p>
 
           {error && (
             <div className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2.5">
@@ -103,7 +103,7 @@ export const Login: React.FC = () => {
 
           <div className="mt-6 pt-5 border-t border-slate-100 text-center">
             <span className="text-[11px] text-slate-400">
-              Instalado em VPS Ubuntu 24.04 • Docker & Evolution API
+              Painel administrativo • WhatsApp via link oficial
             </span>
           </div>
         </div>
