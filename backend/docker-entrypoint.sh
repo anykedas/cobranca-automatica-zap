@@ -1,11 +1,8 @@
 #!/bin/sh
-set -e
+set -eu
 
-echo "[Backend Entrypoint] Sincronizando schema com o banco de dados..."
-npx prisma db push
+echo "[Backend Entrypoint] Validando configuracoes e dados iniciais..."
+tsx prisma/seed.ts
 
-echo "[Backend Entrypoint] Verificando semente de dados e configurações..."
-npx tsx prisma/seed.ts || true
-
-echo "[Backend Entrypoint] Iniciando servidor Node.js..."
+echo "[Backend Entrypoint] Iniciando API..."
 exec node dist/index.js

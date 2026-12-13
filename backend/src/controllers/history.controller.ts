@@ -1,45 +1,31 @@
 import { Request, Response } from 'express';
+import { z } from 'zod';
 import { prisma } from '../config/index.js';
 import { MessageStatus, BillingStage } from '../types/index.js';
+import { billingService } from '../services/billing.service.js';
+
+const openContactSchema = z.object({ message: z.string().max(5000).optional() });
 
 export class HistoryController {
   async list(req: Request, res: Response): Promise<void> {
     const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
-    const limit = Math.max(1, parseInt(req.query.limit as string, 10) || 20);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string, 10) || 20));
     const skip = (page - 1) * limit;
-
     const { status, stage, customerId, search } = req.query;
-
     const where: any = {};
 
-    if (status) {
-      where.status = status as MessageStatus;
-    }
+    if (status) where.status = status as MessageStatus;
+    if (stage) where.stage = stage as BillingStage;
+    if (customerId) where.customerId = customerId as string;
 
-    if (stage) {
-      where.stage = stage as BillingStage;
-    }
-
-    if (customerId) {
-      where.customerId = customerId as string;
-    }
-
-    if (search && (search as string).trim() !== '') {
-      const searchClean = (search as string).trim();
-      const phoneDigits = searchClean.replace(/\D/g, '');
-      const hasLetters = /[a-zA-Z]/.test(searchClean);
-
-      const orConditions: any[] = [
-        { message: { contains: searchClean, mode: 'insensitive' } },
-        { customer: { name: { contains: searchClean, mode: 'insensitive' } } }
+    if (search && (search as string).trim()) {
+      const term = (search as string).trim();
+      const digits = term.replace(/\\D/g, '');
+      where.OR = [
+        { message: { contains: term, mode: 'insensitive' } },
+        { customer: { name: { contains: term, mode: 'insensitive' } } },
+        ...(digits.length >= 4 ? [{ phone: { contains: digits } }] : [])
       ];
-
-      // Apenas pesquisa no telefone se NÃO tiver letras e tiver ao menos 4 dígitos
-      if (!hasLetters && phoneDigits.length >= 4) {
-        orConditions.push({ phone: { contains: phoneDigits } });
-      }
-
-      where.OR = orConditions;
     }
 
     const [total, items] = await Promise.all([
@@ -50,25 +36,26 @@ export class HistoryController {
         take: limit,
         orderBy: { createdAt: 'desc' },
         include: {
-          customer: {
-            select: { id: true, name: true, phone: true }
-          },
-          whatsapp: {
-            select: { id: true, name: true }
-          }
+          customer: { select: { id: true, name: true, phone: true } },
+          whatsapp: { select: { id: true, name: true } }
         }
       })
     ]);
 
-    res.json({
-      items,
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit)
-      }
-    });
+    res.json({ items, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
+  }
+
+  async openContact(req: Request, res: Response): Promise<void> {
+    const { id } = req.params;
+    const { message } = openContactSchema.parse(req.body || {});
+    const result = await billingService.prepareManualContact(id, message);
+    res.status(201).json(result);
+  }
+
+  async confirmSent(req: Request, res: Response): Promise<void> {
+    const { id } = req.params;
+    const history = await billingService.confirmManualContact(id);
+    res.json({ message: 'Contato marcado como realizado.', history });
   }
 }
 

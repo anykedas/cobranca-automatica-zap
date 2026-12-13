@@ -6,9 +6,9 @@ import {
   endOfMonth, 
   addMonths, 
   addYears,
-  differenceInDays 
+  differenceInCalendarDays 
 } from 'date-fns';
-import { normalizeDateToNoonUtc, formatDateToBr } from '../utils/date.util.js';
+import { normalizeDateToNoonUtc, formatDateToBr, resolvePaidAtDate } from '../utils/date.util.js';
 
 export interface FinanceStatsFilter {
   whatsappId?: string;
@@ -284,7 +284,7 @@ export class FinanceService {
     });
 
     return overdueList.map(c => {
-      const daysOverdue = differenceInDays(todayStart, new Date(c.dueDate));
+      const daysOverdue = differenceInCalendarDays(todayStart, startOfDay(new Date(c.dueDate)));
       return {
         id: c.id,
         name: c.name,
@@ -331,8 +331,8 @@ export class FinanceService {
         lte: endOfMonth(mDate)
       };
     } else if (filters.year) {
-      const yStart = new Date(filters.year, 0, 1);
-      const yEnd = new Date(filters.year, 11, 31, 23, 59, 59);
+      const yStart = startOfMonth(new Date(filters.year, 0, 1));
+      const yEnd = endOfMonth(new Date(filters.year, 11, 1));
       where.dueDate = {
         gte: yStart,
         lte: yEnd
@@ -379,7 +379,7 @@ export class FinanceService {
   }) {
     const dueDate = normalizeDateToNoonUtc(data.dueDate);
     const isPaid = data.status === 'PAID';
-    const paidAt = isPaid ? (data.paidAt ? new Date(data.paidAt) : new Date()) : null;
+    const paidAt = isPaid ? resolvePaidAtDate(data.paidAt) : null;
 
     const expense = await prisma.supplierExpense.create({
       data: {
@@ -421,7 +421,7 @@ export class FinanceService {
     if (data.description !== undefined) updateData.description = data.description;
     if (data.amount !== undefined) updateData.amount = Number(data.amount);
     if (data.dueDate !== undefined) updateData.dueDate = normalizeDateToNoonUtc(data.dueDate);
-    if (data.paidAt !== undefined) updateData.paidAt = data.paidAt ? new Date(data.paidAt) : null;
+    if (data.paidAt !== undefined) updateData.paidAt = data.paidAt ? resolvePaidAtDate(data.paidAt) : null;
     if (data.status !== undefined) updateData.status = data.status;
     if (data.notes !== undefined) updateData.notes = data.notes;
     if (data.whatsappId !== undefined) {
@@ -461,7 +461,7 @@ export class FinanceService {
       throw new Error('Despesa não encontrada.');
     }
 
-    const paidAt = data?.paidAt ? new Date(data.paidAt) : new Date();
+    const paidAt = resolvePaidAtDate(data?.paidAt);
 
     const updated = await prisma.supplierExpense.update({
       where: { id },

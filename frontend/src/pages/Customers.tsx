@@ -30,9 +30,12 @@ import { formatDateOnly, toDateInputValue, calculateDaysDifference } from '../ut
 
 interface CustomersProps {
   onTriggerPaymentModal?: (customer: Customer) => void;
+  initialDueFilter?: 'ALL' | 'OVERDUE' | 'TODAY' | 'TOMORROW' | 'UPCOMING_3' | 'UPCOMING_7';
+  initialContactFilter?: 'ALL' | 'AWAITING' | 'SENT_TODAY';
+  initialStatusFilter?: 'ALL' | 'ACTIVE' | 'INACTIVE';
 }
 
-export const Customers: React.FC<CustomersProps> = () => {
+export const Customers: React.FC<CustomersProps> = ({ initialDueFilter = 'ALL', initialContactFilter = 'ALL', initialStatusFilter = 'ALL' }) => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [whatsapps, setWhatsapps] = useState<WhatsAppInstance[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -40,9 +43,9 @@ export const Customers: React.FC<CustomersProps> = () => {
   // Filtros e Busca
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [dueFilter, setDueFilter] = useState<'ALL' | 'OVERDUE' | 'TODAY' | 'UPCOMING_3' | 'UPCOMING_7'>('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
-  const [whatsappFilter, setWhatsappFilter] = useState<string>('ALL');
+  const [dueFilter, setDueFilter] = useState<'ALL' | 'OVERDUE' | 'TODAY' | 'TOMORROW' | 'UPCOMING_3' | 'UPCOMING_7'>(initialDueFilter);
+  const [contactFilter, setContactFilter] = useState<'ALL' | 'AWAITING' | 'SENT_TODAY'>(initialContactFilter);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>(initialStatusFilter);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -66,7 +69,6 @@ export const Customers: React.FC<CustomersProps> = () => {
     dueDate: string;
     recurrence: RecurrenceType;
     amount: string;
-    whatsappId: string;
     customMessage: string;
     status: CustomerStatus;
     notes: string;
@@ -76,7 +78,6 @@ export const Customers: React.FC<CustomersProps> = () => {
     dueDate: toDateInputValue(new Date()),
     recurrence: 'MENSAL',
     amount: '',
-    whatsappId: '',
     customMessage: '',
     status: 'ACTIVE',
     notes: ''
@@ -91,6 +92,11 @@ export const Customers: React.FC<CustomersProps> = () => {
   // Formulário de Envio Manual
   const [manualMessageText, setManualMessageText] = useState('');
   const [isSendingManual, setIsSendingManual] = useState(false);
+  const [isConfirmingContact, setIsConfirmingContact] = useState(false);
+  const [openedHistoryId, setOpenedHistoryId] = useState<string | null>(null);
+  const [whatsAppUrl, setWhatsAppUrl] = useState('');
+  const [whatsAppWebUrl, setWhatsAppWebUrl] = useState('');
+  const [preparedMessage, setPreparedMessage] = useState('');
 
   // Carregar lista de clientes
   const fetchCustomers = async () => {
@@ -99,8 +105,8 @@ export const Customers: React.FC<CustomersProps> = () => {
       const params = new URLSearchParams();
       if (debouncedSearch.trim()) params.append('search', debouncedSearch.trim());
       if (dueFilter !== 'ALL') params.append('dueFilter', dueFilter);
+      if (contactFilter !== 'ALL') params.append('contactFilter', contactFilter);
       if (statusFilter !== 'ALL') params.append('status', statusFilter);
-      if (whatsappFilter !== 'ALL') params.append('whatsappId', whatsappFilter);
       params.append('page', String(page));
       params.append('limit', '15');
 
@@ -120,9 +126,6 @@ export const Customers: React.FC<CustomersProps> = () => {
     try {
       const res = await api.get('/whatsapp');
       setWhatsapps(res.data.instances);
-      if (res.data.instances.length > 0 && !formData.whatsappId) {
-        setFormData(prev => ({ ...prev, whatsappId: res.data.instances[0].id }));
-      }
     } catch (error) {
       console.error('Erro ao buscar WhatsApps:', error);
     }
@@ -142,7 +145,7 @@ export const Customers: React.FC<CustomersProps> = () => {
 
   useEffect(() => {
     fetchCustomers();
-  }, [debouncedSearch, dueFilter, statusFilter, whatsappFilter, page]);
+  }, [debouncedSearch, dueFilter, contactFilter, statusFilter, page]);
 
   // Abertura do modal de criação
   const handleOpenCreate = () => {
@@ -152,7 +155,6 @@ export const Customers: React.FC<CustomersProps> = () => {
       dueDate: toDateInputValue(new Date()),
       recurrence: 'MENSAL',
       amount: '',
-      whatsappId: whatsapps.length > 0 ? whatsapps[0].id : '',
       customMessage: '',
       status: 'ACTIVE',
       notes: ''
@@ -184,7 +186,6 @@ export const Customers: React.FC<CustomersProps> = () => {
       dueDate: toDateInputValue(customer.dueDate),
       recurrence: customer.recurrence,
       amount: customer.amount ? String(customer.amount) : '',
-      whatsappId: customer.whatsappId,
       customMessage: customer.customMessage || '',
       status: customer.status,
       notes: customer.notes || ''
@@ -268,28 +269,49 @@ export const Customers: React.FC<CustomersProps> = () => {
   const handleOpenSendManual = (customer: Customer) => {
     setSelectedCustomer(customer);
     setManualMessageText(customer.customMessage || '');
-    setSendMsgModalOpen(true);
+    setOpenedHistoryId(null);
+    setWhatsAppUrl('');
+    setWhatsAppWebUrl('');
+    setPreparedMessage('');    setSendMsgModalOpen(true);
   };
 
-  // Disparo manual
-  const handleSendManual = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Abre o chat oficial com a mensagem preenchida. O envio continua manual.
+  const handleOpenWhatsApp = async () => {
     if (!selectedCustomer) return;
-
+    const popup = window.open('about:blank', '_blank');
     try {
       setIsSendingManual(true);
-      await api.post(`/billing/customer/${selectedCustomer.id}/send-manual`, {
+      const response = await api.post('/history/customer/' + selectedCustomer.id + '/open', {
         message: manualMessageText.trim() || undefined
       });
-      alert('Mensagem enviada com sucesso para a fila do WhatsApp!');
-      setSendMsgModalOpen(false);
-      fetchCustomers();
+      setOpenedHistoryId(response.data.history.id);
+      setPreparedMessage(response.data.history.message);
+      setWhatsAppUrl(response.data.whatsappUrl);
+      setWhatsAppWebUrl(response.data.whatsappWebUrl);
+      // Sempre direcionar para o WhatsApp Web no navegador, sem acionar o app desktop.
+      if (popup) popup.location.href = response.data.whatsappWebUrl || response.data.whatsappUrl;
     } catch (error: any) {
-      const errData = error.response?.data?.error || error.response?.data?.message || error.message || 'Erro ao enviar mensagem.';
-      const formattedErr = typeof errData === 'object' ? (errData.message || JSON.stringify(errData)) : String(errData);
-      alert(formattedErr);
+      if (popup) popup.close();
+      alert(error.response?.data?.error || 'Não foi possível preparar o contato.');
     } finally {
       setIsSendingManual(false);
+    }
+  };
+
+  const handleConfirmContact = async () => {
+    if (!openedHistoryId) return;
+    try {
+      setIsConfirmingContact(true);
+      await api.patch('/history/' + openedHistoryId + '/confirm-sent');
+      setSendMsgModalOpen(false);
+      setOpenedHistoryId(null);
+      setWhatsAppUrl('');
+      setWhatsAppWebUrl('');
+      setPreparedMessage('');      fetchCustomers();
+    } catch (error: any) {
+      alert(error.response?.data?.error || 'Não foi possível registrar o contato.');
+    } finally {
+      setIsConfirmingContact(false);
     }
   };
 
@@ -366,6 +388,7 @@ export const Customers: React.FC<CustomersProps> = () => {
               <option value="ALL">Vencimento: Todos</option>
               <option value="OVERDUE">Apenas Vencidos</option>
               <option value="TODAY">Vence Hoje</option>
+              <option value="TOMORROW">Vence Amanhã</option>
               <option value="UPCOMING_3">Próximos 3 dias</option>
               <option value="UPCOMING_7">Próximos 7 dias</option>
             </select>
@@ -381,21 +404,8 @@ export const Customers: React.FC<CustomersProps> = () => {
               <option value="INACTIVE">Inativos</option>
             </select>
 
-            {/* Filtro de WhatsApp */}
-            <select
-              value={whatsappFilter}
-              onChange={(e) => { setWhatsappFilter(e.target.value); setPage(1); }}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 max-w-[220px] truncate"
-            >
-              <option value="ALL">WhatsApp: Todos</option>
-              {whatsapps.map((w) => {
-                const phoneDisplay = w.phone && w.phone !== w.name ? ` (${w.phone})` : '';
-                return (
-                  <option key={w.id} value={w.id}>
-                    👤 {w.name}{phoneDisplay}
-                  </option>
-                );
-              })}
+            <select value={contactFilter} onChange={(e) => { setContactFilter(e.target.value as any); setPage(1); }} className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500" aria-label="Filtrar por situação do contato">
+              <option value="ALL">Contato: Todos</option><option value="AWAITING">Aguardando contato</option><option value="SENT_TODAY">Contatados hoje</option>
             </select>
 
             {/* Botão Backup de Contatos */}
@@ -458,16 +468,9 @@ export const Customers: React.FC<CustomersProps> = () => {
                       {cust.notes && <div className="text-[11px] text-slate-400 truncate max-w-xs">{cust.notes}</div>}
                     </td>
 
-                    {/* Telefone & WhatsApp Responsável */}
                     <td className="px-5 py-3.5">
                       <div className="font-medium text-slate-800">{cust.phone}</div>
-                      <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5" title="WhatsApp Responsável">
-                        <Smartphone className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span className="font-semibold text-slate-700">{cust.whatsapp?.name || 'Não atribuído'}</span>
-                        {cust.whatsapp?.phone && cust.whatsapp.phone !== cust.whatsapp.name && (
-                          <span className="text-[10px] text-slate-400 font-mono">({cust.whatsapp.phone})</span>
-                        )}
-                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">Contato manual pelo WhatsApp</div>
                     </td>
 
                     {/* Vencimento e Badge */}
@@ -517,7 +520,7 @@ export const Customers: React.FC<CustomersProps> = () => {
                         {/* Enviar Mensagem Avulsa Agora */}
                         <button
                           onClick={() => handleOpenSendManual(cust)}
-                          title="Enviar Cobrança Agora pelo WhatsApp"
+                          title="Abrir WhatsApp com mensagem pronta"
                           className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
                         >
                           <Send className="w-4 h-4" />
@@ -651,29 +654,7 @@ export const Customers: React.FC<CustomersProps> = () => {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">WhatsApp Responsável *</label>
-              <select
-                required
-                value={formData.whatsappId}
-                onChange={(e) => setFormData({ ...formData, whatsappId: e.target.value })}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-800"
-              >
-                {whatsapps.length === 0 ? (
-                  <option value="">Nenhum número cadastrado ainda</option>
-                ) : (
-                  whatsapps.map((w) => {
-                    const isConnected = w.status === 'CONNECTED';
-                    const phoneDisplay = w.phone && w.phone !== w.name ? ` (${w.phone})` : '';
-                    return (
-                      <option key={w.id} value={w.id}>
-                        👤 {w.name}{phoneDisplay} - {isConnected ? 'Conectado' : 'Offline'}
-                      </option>
-                    );
-                  })
-                )}
-              </select>
-            </div>
+
           </div>
 
           <div>
@@ -698,8 +679,8 @@ export const Customers: React.FC<CustomersProps> = () => {
                 onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
-                <option value="ACTIVE">Ativo (recebe cobranças automáticas)</option>
-                <option value="INACTIVE">Inativo (cobranças pausadas)</option>
+                <option value="ACTIVE">Ativo (incluído nas listas de cobrança)</option>
+                <option value="INACTIVE">Inativo (fora das listas de cobrança)</option>
               </select>
             </div>
 
@@ -803,50 +784,40 @@ export const Customers: React.FC<CustomersProps> = () => {
         </form>
       </Modal>
 
-      {/* Modal: Enviar Cobrança Manual Agora */}
+      {/* Modal: Contato manual pelo WhatsApp */}
       <Modal
         isOpen={sendMsgModalOpen}
         onClose={() => setSendMsgModalOpen(false)}
-        title={`Enviar Cobrança WhatsApp: ${selectedCustomer?.name || ''}`}
+        title={"Contato WhatsApp: " + (selectedCustomer?.name || "")}
         maxWidth="md"
       >
-        <form onSubmit={handleSendManual} className="space-y-4">
+        <div className="space-y-4">
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600 space-y-1">
             <p>Destino: <strong>{selectedCustomer?.phone}</strong></p>
-            <p>WhatsApp emissor: <strong>{selectedCustomer?.whatsapp?.name || 'Não vinculado'}</strong></p>
+            <p>O sistema apenas abre a conversa e preenche o texto. Você decide se deseja enviar.</p>
           </div>
-
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Mensagem a Enviar (Opcional - deixe vazio para usar o padrão):
-            </label>
-            <textarea
-              rows={4}
-              value={manualMessageText}
-              onChange={(e) => setManualMessageText(e.target.value)}
-              placeholder="Personalize o texto ou envie o padrão..."
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono text-xs"
-            />
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Mensagem personalizada (opcional)</label>
+            <textarea rows={5} value={manualMessageText} onChange={(e) => setManualMessageText(e.target.value)} placeholder="Deixe vazio para usar o modelo configurado." className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono text-xs" />
           </div>
-
+          {openedHistoryId && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-3">
+              <p className="text-xs font-semibold text-emerald-800">WhatsApp acionado. A mensagem ainda não foi considerada enviada.</p>
+              {whatsAppWebUrl && <a href={whatsAppWebUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-emerald-700 underline">Se a nova aba não abriu, clique aqui para abrir o WhatsApp Web no navegador.</a>}
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => navigator.clipboard.writeText(preparedMessage)} className="px-3 py-2 bg-white border border-emerald-200 rounded-lg text-xs font-semibold text-emerald-800">Copiar mensagem</button>
+                <button type="button" onClick={handleConfirmContact} disabled={isConfirmingContact} className="px-3 py-2 bg-emerald-600 rounded-lg text-xs font-bold text-white disabled:opacity-60">{isConfirmingContact ? "Registrando..." : "Marcar contato como realizado"}</button>
+              </div>
+            </div>
+          )}
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setSendMsgModalOpen(false)}
-              className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-xs font-semibold hover:bg-slate-200"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={isSendingManual}
-              className="px-5 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 shadow-xs flex items-center gap-1.5 disabled:opacity-60"
-            >
+            <button type="button" onClick={() => setSendMsgModalOpen(false)} className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-xs font-semibold">Fechar</button>
+            <button type="button" onClick={handleOpenWhatsApp} disabled={isSendingManual} className="px-5 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-60">
               <Send className="w-3.5 h-3.5" />
-              <span>{isSendingManual ? 'Disparando...' : 'Enviar Agora'}</span>
+              {isSendingManual ? "Preparando..." : "Abrir WhatsApp"}
             </button>
           </div>
-        </form>
+        </div>
       </Modal>
 
       {/* Modal: Detalhes e Histórico Completo */}
@@ -905,9 +876,9 @@ export const Customers: React.FC<CustomersProps> = () => {
 
             {/* Histórico de Mensagens Enviadas */}
             <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Últimas Mensagens WhatsApp</h4>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Histórico de Contatos WhatsApp</h4>
               {customerDetails.messages?.length === 0 ? (
-                <p className="text-xs text-slate-400 bg-white p-3 rounded-xl border border-slate-100">Nenhuma mensagem disparada ainda.</p>
+                <p className="text-xs text-slate-400 bg-white p-3 rounded-xl border border-slate-100">Nenhum contato registrado ainda.</p>
               ) : (
                 <div className="max-h-48 overflow-y-auto space-y-2">
                   {customerDetails.messages?.map((m: any) => (
@@ -915,9 +886,9 @@ export const Customers: React.FC<CustomersProps> = () => {
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-slate-700">{m.stage}</span>
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          m.status === 'SENT' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                          m.status === 'SENT' ? 'bg-emerald-100 text-emerald-800' : m.status === 'OPENED' ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-700'
                         }`}>
-                          {m.status}
+                          {m.status === 'OPENED' ? 'WhatsApp acionado' : m.status === 'SENT' ? 'Contato realizado' : m.status}
                         </span>
                       </div>
                       <p className="text-slate-600 font-mono text-[11px] bg-slate-50 p-2 rounded-lg whitespace-pre-wrap">{m.message}</p>

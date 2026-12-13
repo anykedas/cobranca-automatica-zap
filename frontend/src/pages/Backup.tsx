@@ -28,9 +28,9 @@ export const BackupPage: React.FC = () => {
           <Database className="w-5 h-5" />
         </div>
         <div>
-          <h3 className="text-sm font-bold text-slate-800">Backup Completo do Servidor (Banco + Sessões WhatsApp)</h3>
+          <h3 className="text-sm font-bold text-slate-800">Backup Completo do Servidor (Banco + Configurações)</h3>
           <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-            Todos os dados de clientes, histórico de mensagens, pagamentos e as sessões de WhatsApp ficam salvos em volumes persistentes Docker (<code className="font-mono bg-white px-1 py-0.5 rounded text-[11px] border border-slate-200">pgdata</code> e <code className="font-mono bg-white px-1 py-0.5 rounded text-[11px] border border-slate-200">evolution_instances</code>). Utilize os comandos abaixo caso precise clonar ou restaurar a VPS inteira via terminal.
+            Os dados de clientes, pagamentos e histórico ficam no volume persistente PostgreSQL (<code className="font-mono bg-white px-1 py-0.5 rounded text-[11px] border border-slate-200">pgdata</code>). O backup também inclui o arquivo .env, que contém segredos e deve ser protegido.
           </p>
         </div>
       </div>
@@ -45,7 +45,7 @@ export const BackupPage: React.FC = () => {
             </div>
             <div>
               <h4 className="text-sm font-bold text-slate-800">1. Gerar Novo Backup Completo</h4>
-              <p className="text-[11px] text-slate-400">Exporta o banco PostgreSQL e sessões em arquivo compactado</p>
+              <p className="text-[11px] text-slate-400">Exporta o banco PostgreSQL e configurações em arquivo compactado</p>
             </div>
           </div>
 
@@ -58,7 +58,7 @@ export const BackupPage: React.FC = () => {
           </div>
 
           <p className="text-[11px] text-slate-500">
-            ✓ O arquivo será salvo na pasta <code className="text-emerald-700 font-mono">./backups/backup_YYYYMMDD_HHMMSS.tar.gz</code> contendo o dump SQL integral e os arquivos de conexão do WhatsApp.
+            ✓ O arquivo será salvo na pasta <code className="text-emerald-700 font-mono">./backups/backup_YYYYMMDD_HHMMSS.tar.gz</code> contendo o dump PostgreSQL e uma cópia do arquivo .env.
           </p>
         </div>
 
@@ -70,7 +70,7 @@ export const BackupPage: React.FC = () => {
             </div>
             <div>
               <h4 className="text-sm font-bold text-slate-800">2. Restaurar um Backup</h4>
-              <p className="text-[11px] text-slate-400">Restaura banco de dados e reconecta as sessões salvas</p>
+              <p className="text-[11px] text-slate-400">Restaura o banco de dados preservando os registros existentes</p>
             </div>
           </div>
 
@@ -83,7 +83,7 @@ export const BackupPage: React.FC = () => {
           </div>
 
           <p className="text-[11px] text-slate-500">
-            ✓ O script reinicia os containers e reaplica todos os dados com integridade referencial garantida.
+            ✓ O script reinicia backend e frontend após restaurar o banco.
           </p>
         </div>
       </div>

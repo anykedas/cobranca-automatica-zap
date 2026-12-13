@@ -235,7 +235,7 @@ export const SettingsPage: React.FC = () => {
             <Server className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-slate-800">Informações do Servidor e Docker</h3>
+            <h3 className="text-base font-bold text-slate-800">Informações do Ambiente</h3>
             <p className="text-xs text-slate-400">Diagnóstico da infraestrutura VPS Ubuntu 24.04</p>
           </div>
         </div>
@@ -257,8 +257,8 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <div className="p-3 bg-slate-50 border border-slate-200/60 rounded-xl space-y-1">
-            <span className="text-slate-400 block font-medium">Engine WhatsApp Open Source</span>
-            <span className="font-bold text-slate-800">Evolution API v2 (Baileys Engine)</span>
+            <span className="text-slate-400 block font-medium">Canal de contato WhatsApp</span>
+            <span className="font-bold text-slate-800">Link oficial Click to Chat (wa.me)</span>
           </div>
         </div>
       </div>

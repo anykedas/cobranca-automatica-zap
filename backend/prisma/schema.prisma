@@ -28,10 +28,17 @@ enum InstanceStatus {
 
 enum MessageStatus {
   PENDING
+  OPENED
   SENT
   DELIVERED
   FAILED
   CANCELLED
+}
+
+enum ContactProgressStatus {
+  PENDING
+  OPENED
+  COMPLETED
 }
 
 enum BillingStage {
@@ -84,22 +91,38 @@ model Customer {
   dueDate       DateTime
   recurrence    RecurrenceType @default(MENSAL)
   amount        Decimal?       @db.Decimal(10, 2)
-  whatsappId    String
+  whatsappId    String?
   customMessage String?        @db.Text
   status        CustomerStatus @default(ACTIVE)
   notes         String?        @db.Text
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
-  whatsapp      WhatsAppInstance @relation(fields: [whatsappId], references: [id], onDelete: Restrict)
+  whatsapp      WhatsAppInstance? @relation(fields: [whatsappId], references: [id], onDelete: SetNull)
   payments      Payment[]
   messages      MessageHistory[]
   billingLogs   BillingLog[]
+  contactProgress ContactProgress?
 
   @@index([phone])
   @@index([dueDate])
   @@index([status])
   @@map("customers")
+}
+
+model ContactProgress {
+  id          String                @id @default(uuid())
+  customerId  String                @unique
+  status      ContactProgressStatus @default(PENDING)
+  openedAt    DateTime?
+  completedAt DateTime?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+
+  customer    Customer              @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@map("contact_progress")
 }
 
 model Payment {
@@ -141,6 +164,7 @@ model MessageHistory {
   stage         BillingStage   @default(MANUAL)
   status        MessageStatus  @default(PENDING)
   failureReason String?        @db.Text
+  openedAt      DateTime?
   sentAt        DateTime?
   createdAt     DateTime       @default(now())
 

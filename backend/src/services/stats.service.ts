@@ -2,9 +2,6 @@ import { prisma } from '../config/index.js';
 import { startOfDay, endOfDay, addDays, startOfMonth, endOfMonth } from 'date-fns';
 
 export class StatsService {
-  /**
-   * Coleta todas as métricas para o Dashboard do Administrador
-   */
   async getDashboardStats() {
     const now = new Date();
     const todayStart = startOfDay(now);
@@ -19,52 +16,28 @@ export class StatsService {
       overdueCustomers,
       upcomingCustomers,
       dueTodayCustomers,
+      dueTomorrowCustomers,
       sentMessages,
       failedMessages,
-      connectedWhatsAppCount,
-      totalWhatsAppCount,
+      openedContactsToday,
+      confirmedContactsToday,
+      awaitingContacts,
       paymentsThisMonth
     ] = await Promise.all([
       prisma.customer.count(),
       prisma.customer.count({ where: { status: 'ACTIVE' } }),
-      prisma.customer.count({
-        where: {
-          status: 'ACTIVE',
-          dueDate: { lt: todayStart }
-        }
-      }),
-      prisma.customer.count({
-        where: {
-          status: 'ACTIVE',
-          dueDate: {
-            gte: todayStart,
-            lte: upcomingLimit
-          }
-        }
-      }),
-      prisma.customer.count({
-        where: {
-          status: 'ACTIVE',
-          dueDate: {
-            gte: todayStart,
-            lte: todayEnd
-          }
-        }
-      }),
+      prisma.customer.count({ where: { status: 'ACTIVE', dueDate: { lt: todayStart } } }),
+      prisma.customer.count({ where: { status: 'ACTIVE', dueDate: { gte: todayStart, lte: upcomingLimit } } }),
+      prisma.customer.count({ where: { status: 'ACTIVE', dueDate: { gte: todayStart, lte: todayEnd } } }),
+      prisma.customer.count({ where: { status: 'ACTIVE', dueDate: { gte: startOfDay(addDays(now, 1)), lte: endOfDay(addDays(now, 1)) } } }),
       prisma.messageHistory.count({ where: { status: 'SENT' } }),
       prisma.messageHistory.count({ where: { status: 'FAILED' } }),
-      prisma.whatsAppInstance.count({ where: { status: 'CONNECTED' } }),
-      prisma.whatsAppInstance.count(),
+      prisma.messageHistory.count({ where: { status: 'OPENED', openedAt: { gte: todayStart, lte: todayEnd } } }),
+      prisma.messageHistory.findMany({ where: { status: 'SENT', sentAt: { gte: todayStart, lte: todayEnd }, customerId: { not: null } }, select: { customerId: true }, distinct: ['customerId'] }),
+      prisma.messageHistory.findMany({ where: { status: 'OPENED', customerId: { not: null } }, select: { customerId: true }, distinct: ['customerId'] }),
       prisma.payment.aggregate({
-        where: {
-          paidAt: {
-            gte: monthStart,
-            lte: monthEnd
-          }
-        },
-        _sum: {
-          amount: true
-        },
+        where: { paidAt: { gte: monthStart, lte: monthEnd } },
+        _sum: { amount: true },
         _count: true
       })
     ]);
@@ -75,10 +48,12 @@ export class StatsService {
       overdueCustomers,
       upcomingCustomers,
       dueTodayCustomers,
+      dueTomorrowCustomers,
       sentMessages,
       failedMessages,
-      connectedWhatsAppCount,
-      totalWhatsAppCount,
+      openedContactsToday,
+      confirmedContactsToday: confirmedContactsToday.length,
+      awaitingContacts: awaitingContacts.length,
       revenueThisMonth: paymentsThisMonth._sum.amount ? Number(paymentsThisMonth._sum.amount) : 0,
       paymentsCountThisMonth: paymentsThisMonth._count
     };

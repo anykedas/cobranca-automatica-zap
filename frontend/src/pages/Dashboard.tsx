@@ -1,234 +1,95 @@
 import React, { useEffect, useState } from 'react';
-import { 
-  Users, 
-  UserCheck, 
-  Clock, 
-  AlertTriangle, 
-  Send, 
-  AlertOctagon, 
-  Smartphone, 
-  DollarSign,
-  TrendingUp,
-  ArrowRight,
-  CheckCircle2,
-  Calendar
-} from 'lucide-react';
+import { Users, Clock, AlertTriangle, CheckCircle2, CalendarDays, TrendingUp, ArrowRight, Wallet, MessageCircle, ClipboardList } from 'lucide-react';
 import { StatCard } from '../components/StatCard.js';
 import { DashboardStats, Customer, Payment } from '../types/index.js';
 import api from '../services/api.js';
 import { formatDateOnly } from '../utils/date.js';
 
-interface DashboardProps {
-  onNavigateToTab: (tab: string) => void;
-  onOpenPayModal: (customer: Customer) => void;
-}
+type CustomerNavigationFilter = { dueFilter?: 'ALL' | 'OVERDUE' | 'TODAY' | 'TOMORROW'; contactFilter?: 'ALL' | 'AWAITING' | 'SENT_TODAY'; statusFilter?: 'ALL' | 'ACTIVE' | 'INACTIVE' };
+interface DashboardProps { onNavigateToCustomers: (filters: CustomerNavigationFilter) => void; onOpenPayModal: (customer: Customer) => void; }
 
-export const Dashboard: React.FC<DashboardProps> = ({ onNavigateToTab, onOpenPayModal }) => {
+export const Dashboard: React.FC<DashboardProps> = ({ onNavigateToCustomers }) => {
   const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [urgentCustomers, setUrgentCustomers] = useState<Customer[]>([]);
+  const [priorityCustomers, setPriorityCustomers] = useState<Customer[]>([]);
   const [recentPayments, setRecentPayments] = useState<Payment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchDashboardData = async () => {
-    setIsLoading(true);
-    try {
-      const [statsRes, urgentRes, paymentsRes] = await Promise.all([
-        api.get<DashboardStats>('/stats/dashboard'),
-        api.get<{ customers: Customer[] }>('/customers?dueFilter=OVERDUE&limit=5'),
-        api.get<{ payments: Payment[] }>('/payments/recent?limit=5')
-      ]);
-
-      setStats(statsRes.data);
-      setUrgentCustomers(urgentRes.data.customers);
-      setRecentPayments(paymentsRes.data.payments);
-    } catch (error) {
-      console.error('Erro ao carregar dados do dashboard:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchDashboardData();
+    let active = true;
+    const load = async () => {
+      setIsLoading(true);
+      try {
+        const [statsRes, overdueRes, todayRes, tomorrowRes, paymentsRes] = await Promise.all([
+          api.get<DashboardStats>('/stats/dashboard'),
+          api.get<{ customers: Customer[] }>('/customers?dueFilter=OVERDUE&limit=5'),
+          api.get<{ customers: Customer[] }>('/customers?dueFilter=TODAY&limit=5'),
+          api.get<{ customers: Customer[] }>('/customers?dueFilter=TOMORROW&limit=5'),
+          api.get<{ payments: Payment[] }>('/payments/recent?limit=5')
+        ]);
+        if (!active) return;
+        setStats(statsRes.data);
+        const merged = [...overdueRes.data.customers, ...todayRes.data.customers, ...tomorrowRes.data.customers]
+          .filter((customer, index, all) => all.findIndex(item => item.id === customer.id) === index)
+          .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()).slice(0, 7);
+        setPriorityCustomers(merged);
+        setRecentPayments(paymentsRes.data.payments);
+      } catch (error) { console.error('Erro ao carregar dados do dashboard:', error); }
+      finally { if (active) setIsLoading(false); }
+    };
+    load();
+    return () => { active = false; };
   }, []);
 
-  return (
-    <div className="space-y-6">
-      {/* Grid de Cards de Estatísticas */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-        <StatCard
-          title="Total de Clientes"
-          value={stats?.totalCustomers || 0}
-          icon={Users}
-          variant="slate"
-          description="Base total cadastrada"
-        />
-        <StatCard
-          title="Clientes Ativos"
-          value={stats?.activeCustomers || 0}
-          icon={UserCheck}
-          variant="emerald"
-          badge={`${stats?.totalCustomers ? Math.round(((stats.activeCustomers || 0) / stats.totalCustomers) * 100) : 0}% ativos`}
-          description="Recebendo cobranças ativas"
-        />
-        <StatCard
-          title="Próximos do Vencimento"
-          value={stats?.upcomingCustomers || 0}
-          icon={Clock}
-          variant="amber"
-          description="Vencendo nos próximos 3 dias"
-        />
-        <StatCard
-          title="Clientes Vencidos"
-          value={stats?.overdueCustomers || 0}
-          icon={AlertTriangle}
-          variant="rose"
-          description="Mensalidades em aberto"
-        />
-        <StatCard
-          title="Mensagens Enviadas"
-          value={stats?.sentMessages || 0}
-          icon={Send}
-          variant="blue"
-          description="Disparadas com sucesso"
-        />
-        <StatCard
-          title="Falhas no Envio"
-          value={stats?.failedMessages || 0}
-          icon={AlertOctagon}
-          variant="rose"
-          description="Necessitam de atenção ou reenvio"
-        />
-        <StatCard
-          title="WhatsApps Conectados"
-          value={`${stats?.connectedWhatsAppCount || 0} de ${stats?.totalWhatsAppCount || 0}`}
-          icon={Smartphone}
-          variant="purple"
-          badge={stats?.connectedWhatsAppCount && stats.connectedWhatsAppCount > 0 ? 'Online' : 'Atenção'}
-          description="Instâncias prontas para disparo"
-        />
-        <StatCard
-          title="Faturamento do Mês"
-          value={`R$ ${(stats?.revenueThisMonth || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
-          icon={DollarSign}
-          variant="emerald"
-          description={`${stats?.paymentsCountThisMonth || 0} pagamentos confirmados`}
-        />
+  const money = (value: number | string | null | undefined) => 'R$ ' + Number(value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const getDueLabel = (customer: Customer) => {
+    const due = new Date(customer.dueDate), today = new Date();
+    const day = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const diff = Math.round((day(due) - day(today)) / 86400000);
+    if (diff < 0) return Math.abs(diff) + ' dia(s) em atraso';
+    if (diff === 0) return 'Vence hoje';
+    if (diff === 1) return 'Vence amanhã';
+    return 'Vence em ' + diff + ' dias';
+  };
+
+  return <div className="space-y-6">
+    <section aria-label="Atalhos operacionais">
+      <div className="flex flex-wrap items-end justify-between gap-2 mb-3">
+        <div><h2 className="text-lg font-bold text-slate-800">Visão operacional</h2><p className="text-sm text-slate-500">Acesse diretamente os clientes que precisam de atenção.</p></div>
+        <span className="text-xs text-slate-400">Selecione um indicador para abrir a lista</span>
       </div>
-
-      {/* Seção Inferior: Vencidos / Urgentes & Últimos Pagamentos */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Card: Clientes Vencidos / Atenção */}
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-rose-50 text-rose-600">
-                  <AlertTriangle className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-800">Clientes com Pagamento Vencido</h3>
-                  <p className="text-xs text-slate-400">Requerem acompanhamento ou cobrança</p>
-                </div>
-              </div>
-              <button
-                onClick={() => onNavigateToTab('clientes')}
-                className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1 transition-colors"
-              >
-                <span>Ver todos</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {urgentCustomers.length === 0 ? (
-              <div className="py-10 text-center">
-                <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto mb-2 opacity-80" />
-                <p className="text-sm font-medium text-slate-600">Excelente! Nenhum cliente vencido no momento.</p>
-                <p className="text-xs text-slate-400 mt-1">Todos os pagamentos estão em dia.</p>
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {urgentCustomers.map((cust) => (
-                  <div key={cust.id} className="py-3 flex items-center justify-between gap-3">
-                    <div className="truncate">
-                      <p className="text-sm font-semibold text-slate-800 truncate">{cust.name}</p>
-                      <p className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
-                        <span>{cust.phone}</span>
-                        <span>•</span>
-                        <span className="text-rose-600 font-medium">
-                          Venceu em {formatDateOnly(cust.dueDate)}
-                        </span>
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-xs font-bold text-slate-800">
-                        R$ {cust.amount ? Number(cust.amount).toFixed(2) : '0,00'}
-                      </span>
-                      <button
-                        onClick={() => onOpenPayModal(cust)}
-                        className="px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors border border-emerald-200/60"
-                      >
-                        Baixar
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Card: Últimos Pagamentos Recebidos */}
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
-                  <TrendingUp className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-800">Últimos Pagamentos Confirmados</h3>
-                  <p className="text-xs text-slate-400">Histórico recente de quitações</p>
-                </div>
-              </div>
-              <button
-                onClick={() => onNavigateToTab('clientes')}
-                className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1 transition-colors"
-              >
-                <span>Ver clientes</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {recentPayments.length === 0 ? (
-              <div className="py-10 text-center">
-                <Calendar className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                <p className="text-sm font-medium text-slate-600">Nenhum pagamento registrado ainda.</p>
-                <p className="text-xs text-slate-400 mt-1">Ao marcar um cliente como pago, ele aparecerá aqui.</p>
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {recentPayments.map((p) => (
-                  <div key={p.id} className="py-3 flex items-center justify-between gap-3">
-                    <div className="truncate">
-                      <p className="text-sm font-semibold text-slate-800 truncate">{p.customer?.name || 'Cliente'}</p>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        Pago em {new Date(p.paidAt).toLocaleDateString('pt-BR')} às {new Date(p.paidAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                      </p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <span className="text-sm font-bold text-emerald-600">
-                        + R$ {Number(p.amount).toFixed(2)}
-                      </span>
-                      <p className="text-[10px] text-slate-400">Ciclo baixado</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
+        <StatCard title="Clientes vencidos" value={stats?.overdueCustomers ?? 0} icon={AlertTriangle} variant="rose" description="Pagamentos em atraso · abrir lista" onClick={() => onNavigateToCustomers({ dueFilter: 'OVERDUE' })} />
+        <StatCard title="Vencem hoje" value={stats?.dueTodayCustomers ?? 0} icon={Clock} variant="amber" description="Vencimento nesta data · abrir lista" onClick={() => onNavigateToCustomers({ dueFilter: 'TODAY' })} />
+        <StatCard title="Vencem amanhã" value={stats?.dueTomorrowCustomers ?? 0} icon={CalendarDays} variant="amber" description="Vencimento no próximo dia · abrir lista" onClick={() => onNavigateToCustomers({ dueFilter: 'TOMORROW' })} />
+        <StatCard title="Aguardando contato" value={stats?.awaitingContacts ?? 0} icon={MessageCircle} variant="blue" description="WhatsApp aberto, sem confirmação" onClick={() => onNavigateToCustomers({ contactFilter: 'AWAITING' })} />
+        <StatCard title="Contatados hoje" value={stats?.confirmedContactsToday ?? 0} icon={CheckCircle2} variant="emerald" description="Contato confirmado manualmente" onClick={() => onNavigateToCustomers({ contactFilter: 'SENT_TODAY' })} />
+        <StatCard title="Clientes ativos" value={stats?.activeCustomers ?? 0} icon={Users} variant="slate" description="Ver toda a carteira ativa" onClick={() => onNavigateToCustomers({ statusFilter: 'ACTIVE' })} />
       </div>
-    </div>
-  );
+    </section>
+
+    <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="px-5 py-4 sm:px-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3"><div className="p-2.5 rounded-xl bg-rose-50 text-rose-600"><ClipboardList className="w-5 h-5" /></div><div><h3 className="font-bold text-slate-800">Precisam da sua atenção</h3><p className="text-xs text-slate-500">Atrasos primeiro, depois vencimentos de hoje e amanhã.</p></div></div>
+        <button type="button" onClick={() => onNavigateToCustomers({ statusFilter: 'ACTIVE' })} className="text-sm font-semibold text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1">Ver clientes <ArrowRight className="w-4 h-4" /></button>
+      </div>
+      {isLoading ? <div className="p-8 text-center text-sm text-slate-400">Carregando prioridades...</div> : priorityCustomers.length === 0 ? <div className="py-10 px-5 text-center"><CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto mb-2" /><p className="text-sm font-semibold text-slate-700">Nenhum vencimento exige atenção agora.</p><p className="text-xs text-slate-400 mt-1">Os clientes ativos estão em dia.</p></div> : <div className="divide-y divide-slate-100">
+        {priorityCustomers.map(customer => {
+          const due = new Date(customer.dueDate), today = new Date();
+          const overdue = new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime() < new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+          const dueFilter = overdue ? 'OVERDUE' : due.getDate() === today.getDate() && due.getMonth() === today.getMonth() && due.getFullYear() === today.getFullYear() ? 'TODAY' : 'TOMORROW';
+          return <button key={customer.id} type="button" onClick={() => onNavigateToCustomers({ dueFilter })} className="w-full px-5 py-3 sm:px-6 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors">
+            <div className="min-w-0"><p className="text-sm font-semibold text-slate-800 truncate">{customer.name}</p><p className={'text-xs mt-0.5 ' + (overdue ? 'text-rose-600' : 'text-slate-500')}>{getDueLabel(customer)} <span className="text-slate-300 mx-1">·</span> {customer.phone}</p></div>
+            <div className="flex items-center gap-3 shrink-0"><span className="text-sm font-bold text-slate-700">{money(customer.amount)}</span><ArrowRight className="w-4 h-4 text-slate-400" /></div>
+          </button>;
+        })}
+      </div>}
+    </section>
+
+    <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="px-5 py-4 sm:px-6 border-b border-slate-100 flex items-center gap-3"><div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600"><TrendingUp className="w-5 h-5" /></div><div><h3 className="font-bold text-slate-800">Pagamentos recentes</h3><p className="text-xs text-slate-500">Últimas baixas registradas no sistema.</p></div></div>
+      {recentPayments.length === 0 ? <div className="py-8 text-center"><Wallet className="w-8 h-8 text-slate-300 mx-auto mb-2" /><p className="text-sm text-slate-500">Nenhum pagamento registrado ainda.</p></div> : <div className="divide-y divide-slate-100">
+        {recentPayments.map(payment => <div key={payment.id} className="px-5 py-3 sm:px-6 flex items-center justify-between gap-3"><div className="min-w-0"><p className="text-sm font-semibold text-slate-800 truncate">{payment.customer?.name || 'Cliente'}</p><p className="text-xs text-slate-400">{formatDateOnly(payment.paidAt)} · {new Date(payment.paidAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p></div><span className="text-sm font-bold text-emerald-600 shrink-0">+ {money(payment.amount)}</span></div>)}
+      </div>}
+    </section>
+  </div>;
 };

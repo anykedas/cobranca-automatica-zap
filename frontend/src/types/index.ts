@@ -1,7 +1,7 @@
 export type RecurrenceType = 'MENSAL' | 'TRIMESTRAL' | 'SEMESTRAL' | 'ANUAL';
 export type CustomerStatus = 'ACTIVE' | 'INACTIVE';
 export type InstanceStatus = 'DISCONNECTED' | 'CONNECTING' | 'CONNECTED' | 'ERROR';
-export type MessageStatus = 'PENDING' | 'SENT' | 'DELIVERED' | 'FAILED' | 'CANCELLED';
+export type MessageStatus = 'PENDING' | 'OPENED' | 'SENT' | 'DELIVERED' | 'FAILED' | 'CANCELLED';
 export type BillingStage = 'BEFORE_DUE' | 'ON_DUE' | 'AFTER_DUE' | 'MANUAL';
 
 export interface User {
@@ -35,7 +35,7 @@ export interface Customer {
   dueDate: string;
   recurrence: RecurrenceType;
   amount?: number | string | null;
-  whatsappId: string;
+  whatsappId?: string | null;
   customMessage?: string | null;
   status: CustomerStatus;
   notes?: string | null;
@@ -75,6 +75,7 @@ export interface MessageHistory {
   stage: BillingStage;
   status: MessageStatus;
   failureReason?: string | null;
+  openedAt?: string | null;
   sentAt?: string | null;
   createdAt: string;
   customer?: {
@@ -94,10 +95,12 @@ export interface DashboardStats {
   overdueCustomers: number;
   upcomingCustomers: number;
   dueTodayCustomers: number;
+  dueTomorrowCustomers: number;
   sentMessages: number;
   failedMessages: number;
-  connectedWhatsAppCount: number;
-  totalWhatsAppCount: number;
+  openedContactsToday: number;
+  confirmedContactsToday: number;
+  awaitingContacts: number;
   revenueThisMonth: number;
   paymentsCountThisMonth: number;
 }
@@ -200,4 +203,3 @@ export interface OverdueCustomer {
   whatsappName: string;
   whatsappStatus?: string;
 }
-

@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "Cobrança WhatsApp — Central de Contatos",
+  "short_name": "Central de Contatos",
+  "description": "Organize seus contatos e acompanhe o progresso das conversas manuais.",
+  "lang": "pt-BR",
+  "start_url": "/?app=contacts",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "/icons/contact-center-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/contact-center-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

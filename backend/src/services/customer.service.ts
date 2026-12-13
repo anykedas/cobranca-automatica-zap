@@ -6,7 +6,8 @@ import { normalizeDateToNoonUtc, formatDateToBr } from '../utils/date.util.js';
 export interface CustomerFilterParams {
   search?: string;
   status?: CustomerStatus;
-  dueFilter?: 'OVERDUE' | 'TODAY' | 'UPCOMING_3' | 'UPCOMING_7' | 'ALL';
+  dueFilter?: 'OVERDUE' | 'TODAY' | 'TOMORROW' | 'UPCOMING_3' | 'UPCOMING_7' | 'ALL';
+  contactFilter?: 'AWAITING' | 'SENT_TODAY';
   whatsappId?: string;
   page?: number;
   limit?: number;
@@ -18,7 +19,7 @@ export interface CreateCustomerDTO {
   dueDate: string | Date;
   recurrence: RecurrenceType;
   amount?: number | null;
-  whatsappId: string;
+  whatsappId?: string | null;
   customMessage?: string | null;
   status?: CustomerStatus;
   notes?: string | null;
@@ -81,6 +82,10 @@ export class CustomerService {
       where.whatsappId = params.whatsappId;
     }
 
+    // Filtro de contato manual
+    if (params.contactFilter === 'AWAITING') where.messages = { some: { status: 'OPENED' } };
+    else if (params.contactFilter === 'SENT_TODAY') where.messages = { some: { status: 'SENT', sentAt: { gte: startOfDay(new Date()), lte: endOfDay(new Date()) } } };
+
     // Filtro de vencimento
     const now = new Date();
     const todayStart = startOfDay(now);
@@ -94,6 +99,9 @@ export class CustomerService {
         gte: todayStart,
         lte: todayEnd
       };
+    } else if (params.dueFilter === 'TOMORROW') {
+      where.dueDate = { gte: startOfDay(addDays(now, 1)), lte: endOfDay(addDays(now, 1)) };
+      where.status = 'ACTIVE';
     } else if (params.dueFilter === 'UPCOMING_3') {
       where.dueDate = {
         gte: todayStart,
@@ -389,15 +397,7 @@ export class CustomerService {
    * Cadastra novo cliente
    */
   async createCustomer(data: CreateCustomerDTO) {
-    // Validar WhatsApp selecionado
-    const whatsapp = await prisma.whatsAppInstance.findUnique({
-      where: { id: data.whatsappId }
-    });
-
-    if (!whatsapp) {
-      throw new Error('Número de WhatsApp selecionado não existe.');
-    }
-
+    // O contato manual não depende de uma instância WhatsApp cadastrada.
     const cleanPhone = this.normalizePhone(data.phone);
     if (cleanPhone.length < 10) {
       throw new Error('Número de telefone inválido. Informe DDD e número com DDI.');
@@ -412,7 +412,7 @@ export class CustomerService {
         dueDate,
         recurrence: data.recurrence || 'MENSAL',
         amount: data.amount ? Number(data.amount) : null,
-        whatsappId: data.whatsappId,
+        whatsappId: data.whatsappId || null,
         customMessage: data.customMessage?.trim() || null,
         status: data.status || 'ACTIVE',
         notes: data.notes?.trim() || null
@@ -579,29 +579,15 @@ export class CustomerService {
       throw new Error('Nenhum contato encontrado no arquivo para importar.');
     }
 
-    const instances = await prisma.whatsAppInstance.findMany({
-      orderBy: { createdAt: 'asc' }
-    });
-    if (instances.length === 0) {
-      throw new Error('Cadastre pelo menos um número de WhatsApp antes de importar contatos.');
-    }
-
+    const instances = await prisma.whatsAppInstance.findMany({ orderBy: { createdAt: 'asc' } });
     const instanceById = new Map(instances.map((i) => [i.id, i]));
     const instanceByName = new Map(instances.map((i) => [i.name.trim().toLowerCase(), i]));
-    const instanceByPhone = new Map(
-      instances.filter((i) => i.phone).map((i) => [this.normalizePhone(i.phone!), i])
-    );
+    const instanceByPhone = new Map(instances.filter((i) => i.phone).map((i) => [this.normalizePhone(i.phone!), i]));
+    const fallbackInstance = (params.defaultWhatsappId && instanceById.get(params.defaultWhatsappId)) || null;
 
-    const fallbackInstance =
-      (params.defaultWhatsappId && instanceById.get(params.defaultWhatsappId)) || instances[0];
-
-    const existingCustomers = await prisma.customer.findMany({
-      select: { id: true, phone: true, whatsappId: true }
-    });
+    const existingCustomers = await prisma.customer.findMany({ select: { id: true, phone: true } });
     const existingMap = new Map<string, string>();
-    existingCustomers.forEach((c) => {
-      existingMap.set(`${this.normalizePhone(c.phone)}::${c.whatsappId}`, c.id);
-    });
+    existingCustomers.forEach((c) => existingMap.set(this.normalizePhone(c.phone), c.id));
 
     const duplicateMode = params.duplicateMode === 'update' ? 'update' : 'skip';
     const assignMode = params.assignMode === 'override' ? 'override' : 'preserve';
@@ -627,7 +613,7 @@ export class CustomerService {
           throw new Error(`Telefone inválido: "${row.phone || ''}"`);
         }
 
-        let targetWhatsapp = fallbackInstance;
+        let targetWhatsapp: (typeof instances)[number] | null = fallbackInstance;
         if (assignMode === 'preserve') {
           const rowWaId = String(row.whatsappId || '').trim();
           const rowWaName = String(row.whatsappName || '').trim().toLowerCase();
@@ -649,7 +635,7 @@ export class CustomerService {
         const customMessage = row.customMessage ? String(row.customMessage).trim() : null;
         const notes = row.notes ? String(row.notes).trim() : null;
 
-        const key = `${cleanPhone}::${targetWhatsapp.id}`;
+        const key = cleanPhone;
         const existingId = existingMap.get(key);
 
         if (existingId) {
@@ -678,7 +664,7 @@ export class CustomerService {
               dueDate,
               recurrence,
               amount,
-              whatsappId: targetWhatsapp.id,
+              whatsappId: targetWhatsapp?.id ?? null,
               status,
               customMessage,
               notes

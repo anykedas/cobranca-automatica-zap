@@ -1,7 +1,7 @@
 import { prisma } from '../config/index.js';
 import { addMonths, addYears } from 'date-fns';
 import { RecurrenceType } from '../types/index.js';
-import { normalizeDateToNoonUtc, formatDateToBr } from '../utils/date.util.js';
+import { normalizeDateToNoonUtc, formatDateToBr, resolvePaidAtDate } from '../utils/date.util.js';
 
 export class PaymentService {
   /**
@@ -42,7 +42,7 @@ export class PaymentService {
       throw new Error('Cliente não encontrado.');
     }
 
-    const paidAt = data?.paidAt ? new Date(data.paidAt) : new Date();
+    const paidAt = resolvePaidAtDate(data?.paidAt);
     const paidAmount = data?.amount !== undefined && data?.amount !== null 
       ? Number(data.amount) 
       : (customer.amount ? Number(customer.amount) : 0);
