@@ -267,15 +267,16 @@ Contrato sob /api em backend/src/routes/index.ts, novos arquivos official.routes
 - Customers.tsx deve editar origem no cadastro, mostrar canal, consentimento, opt-out, migração e conflitos. Backup.tsx e Customers.tsx já montam ContactsBackupPanel, retirar promessa de exportar conversas e trava whatsapps.length === 0. Botões “Todos em JSON” e “Todos em Excel/CSV” ignoram filtros. Conferir Dashboard, Financial.tsx (wa.me direto), ContactCenter, App e serviços de histórico. Redirecionar contato oficial para conversa interna. Manter wa.me só como ação manual apropriada, sinalizar aparelho 2 pois o link não escolhe remetente. Proteger também /history/customer/:id/open e /contact-center/:customerId/open. Testar navegação móvel/desktop, teclado, estados vazios, erro, perfil comum e administrador, inspecionar rede sem segredos nas respostas salvas.
 
 ### Etapa 7 — App Android (Expo/React Native, sem Android Studio)
-Pasta `app-android/` no repositório. TypeScript, Expo, navegação por abas:
+Pasta `app-android/` no repositório. TypeScript, Expo Router e abas:
 - **Conversas**: lista do número oficial, não lidas, busca; conversa com envio de texto e foto/anexo, indicador da
   janela de 24h e aviso + template quando fora dela.
 - **Vencimentos**: próximos e vencidos, tocar abre/inicia conversa.
 - **Contatos**: clientes dos dois números com selo de origem (número 1 /
   número 2-backup), iniciar conversa pelo número 1 com qualquer um deles,
   ação "migrar para o número 1" nos clientes do número 2.
-- **Backup**: botão exportar contatos em JSON e em Excel/CSV, salvar/
-  compartilhar pelo Android; importar JSON de backup.
+- **Backup** (na aba Contatos): botão exportar todos os contatos em JSON e
+  em Excel/CSV, salvar/compartilhar pelo Android; importar JSON ou CSV com
+  prévia do servidor antes de confirmar.
 - **Relatório**: resumo do mês e pendências.
 - **Alertas (requisito nº 1)**: FCM prioridade alta, canal de notificação
   de importância máxima com som/vibração, toque abre a conversa certa;
@@ -287,13 +288,18 @@ Pasta `app-android/` no repositório. TypeScript, Expo, navegação por abas:
   `docs/whatsapp/app-android.md` com o passo a passo de gerar/instalar/
   atualizar o APK sem Android Studio. Se faltar conta Expo/Firebase do
   Rosano, deixar tudo pronto e registrar a pendência exata.
-- **Aceite:** typecheck/lint verdes, APK assinado gerado e abertura verificada quando houver dispositivo; evidência em STATUS. Commit.
+- **Aceite:** typecheck/lint/Expo Doctor verdes e configuração pública
+  válida; APK assinado gerado, instalado e abertura verificada quando
+  houver projeto EAS, assinatura e dispositivo. Se esses acessos externos
+  faltarem, registrar que o APK e o teste físico não foram entregues,
+  indicar o bloqueio e deixar os comandos reprodutíveis em STATUS. Commit.
 
 **Implementação e verificação da etapa 7**
 
-- Configurar app-android/app.config.ts, eas.json, src/{screens,navigation,services,storage}, HTTPS público /api, SecureStore para sessão, renovação única e limpeza no logout. Rascunho privado por usuário/conversa, prevenir envio repetido após reconexão. Usar seletor de documentos, armazenamento temporário privado, salvar pelo seletor Android e compartilhar com MIME correto. Limpar temporários. Testar cancelamento, permissão negada e importação do próprio arquivo.
-- FCM direto com token nativo, backend firebase-admin e canal criado antes do registro. Permissão de notificação em runtime, som/vibração, deep link com ID opaco e autenticação, sem corpo sensível na tela bloqueada. Testar aberto, fundo, processo encerrado normalmente e inicialização fria em aparelho. Registrar limites de parada forçada, bateria, silêncio e permissões. Não depender de tela cheia ou Expo Go.
-- Perfil preview com android.buildType apk. Executar eas build -p android --profile preview ou fazer prebuild Expo e gradlew.bat assembleRelease com SDK CLI/JDK compatíveis e assinatura de release protegida. Guardar chave de atualização fora do Git. Sem Firebase gerar variante instalável com push indisponível explícito. Verificar assinatura, instalação, atualização, versão, caminho e SHA-256. Entregar APK ao Rosano, nunca só comando ou AAB.
+- Implementação atual: `app-android/App.tsx` concentra login, contatos, conversas, envio humano, vencimentos/relatório, alertas e backup; `src/api.ts` guarda sessão, URL, rascunhos e IDs idempotentes com SecureStore e renova access token. `src/app/_layout.tsx`, `index.tsx` e `[tab].tsx` registram Expo Router. A tela de backup fica dentro de Contatos, percorre a exportação completa do servidor e importa JSON/CSV após prévia. Não existem pastas `src/screens/navigation/services/storage`; não criar essa estrutura sem necessidade.
+- `app.config.ts` associa `firebase/google-services.json` somente quando esse arquivo local existir e `.gitignore` exclui Firebase e contas de serviço. `expo-notifications` registra token FCM nativo, canal de alta importância e notificação genérica; toque abre conversa pelo ID. A saúde do alerta explica permissão, bateria e a limitação de parada forçada. Push real depende das credenciais Firebase no app e servidor.
+- `eas.json` usa perfil `preview` e `android.buildType: apk`; `package.json` tem `build:apk`, lint e typecheck. O APK requer vincular o projeto Expo existente (falta `extra.eas.projectId`), login EAS e assinatura remota. Não há build local alternativo neste PC (sem Java, SDK Android ou ADB). Não substituir o APK por AAB, Expo Go, bundle ou apenas comando.
+- Guia operacional e fluxograma em `docs/whatsapp/app-android.md`; instruções curtas em `app-android/README.md`. O estado atual confirma lint, typecheck, Expo config e Doctor, mas nenhum APK foi emitido ou instalado. Sem autenticação EAS/Firebase e sem aparelho, assinatura, push com app encerrado e atualização ficam pendentes, não aprovados.
 
 ### Etapa 8 — Teste ponta a ponta local
 - Docker local completo (backend, frontend, Postgres) com mock da Meta:

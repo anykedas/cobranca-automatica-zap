@@ -15,7 +15,7 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 | 4 | Aprovado | Scheduler e outbox commit `9763a89`; cenários de simulação e worker injetado passaram |
 | 5 | Aprovado | API móvel e integrações locais; commits de código `c65fc66` e `85f0f94`; teste API 1/1 no banco descartável |
 | 6 | Aprovado | Painel Meta, caixa oficial, origens/consentimento e backup JSON/CSV; commit `efbe56a`; build web e inspeção visual local |
-| 7 | Pendente | APK assinado, alertas e instalação |
+| 7 | Pendente externo | App e guia commit `923face`; lint/typecheck/Expo config/Doctor verdes; falta projeto EAS vinculado, sessão e assinatura para APK, Firebase e aparelho para alerta físico |
 | 8 | Pendente | E2E, testes e CI |
 | 9 | Pendente | GitHub, imagem, backup, deploy e rollback |
 | 10 | Pendente | Elegibilidade Meta, ativação e piloto |
@@ -84,6 +84,15 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 - `npm run build` do frontend passou (1627 módulos); `npm audit --audit-level=high` encontrou zero vulnerabilidades e `git diff --check` passou. API integrada no PostgreSQL descartável passou 1/1, incluindo filtros não lidas/pendentes e transição de estado após resposta. Nenhuma chamada real à Meta/FCM.
 - Inspeção visual no Chrome local `http://127.0.0.1:3000` usou somente fixtures fictícias `Contato Demonstração 1/2` e `visual-admin@example.invalid`: Dashboard, Integração Meta, Envios Meta, Clientes e modal de backup foram conferidos, incluindo etiquetas do número 2 como backup manual e estado sem consentimento. Capturas foram exibidas na sessão; não há arquivo de screenshot no repositório. Nenhuma credencial real foi inserida.
 - Commit de código `efbe56a`. Nenhuma alteração na produção ou envio real.
+
+## Etapa 7 · 18/12/2026
+
+- App Expo/TypeScript commitado em `923face` (`feat: entregar app Android Expo e guia`). Telas implementadas em `app-android/App.tsx`: login persistente, contatos dos dois números, conversa oficial e resposta humana, vencimentos/relatório, saúde de alertas e backup de todos os contatos. Contatos TWO continuam manuais até migração individual confirmada. JSON/CSV é salvo/compartilhado pelo seletor Android; importação JSON/CSV usa prévia do servidor.
+- Sessão, refresh token, URL, rascunho por usuário/conversa, token de dispositivo e ID idempotente ficam em SecureStore. API está em `app-android/src/api.ts`; navegação Expo Router em `src/app/{_layout.tsx,index.tsx,[tab].tsx}`. Push usa token Android nativo e canal de alta importância; aviso em tela bloqueada é genérico e o toque abre a conversa opaca. O app não responde automaticamente.
+- Adicionado `expo-router` e dependências alinhadas ao Expo 58; `main=expo-router/entry`, `scheme`, typed routes e plugins configurados. Firebase é condicional em `app.config.ts`; `google-services.json` e conta de serviço foram adicionados ao `.gitignore`. Guia ilustrado/fluxo de ativação e APK sem Android Studio em `docs/whatsapp/app-android.md`.
+- Verificações locais finais: `npm run lint` passou; `npm run typecheck` passou; `npx expo config --type public` passou; `npx expo-doctor` passou 20/20; `npm audit` encontrou zero vulnerabilidades. O par React/React DOM foi alinhado pelo `npx expo install` para resolver ERESOLVE; ESLint foi configurado pelo `expo lint`.
+- **APK não produzido e etapa ainda pendente.** `npx eas-cli@latest whoami` respondeu `Not logged in`; o `app.json` não tem `extra.eas.projectId`; este computador não possui Java, Android SDK, ADB nem Android Studio. Também não há credenciais Firebase. A tentativa anterior de usar EAS CLI confirmou ausência de sessão. Portanto não existe artefato, SHA, instalação em aparelho, teste com app encerrado nem atualização assinada. Comandos e bloqueios estão registrados no guia; não substituí artefato por Expo Go/AAB.
+- Nenhum segredo Firebase foi adicionado ao commit; `FIREBASE-SETUP.md` permanece fora do staging por conter informação local de configuração. Nenhuma notificação externa foi enviada.
 
 ## Dependências externas e riscos observados
 
