@@ -2,13 +2,13 @@ import { prisma } from '../config/index.js';
 import { 
   startOfDay, 
   endOfDay, 
-  startOfMonth, 
-  endOfMonth, 
+  startOfMonth,
+  endOfMonth,
   addMonths, 
   addYears,
   differenceInCalendarDays 
 } from 'date-fns';
-import { normalizeDateToNoonUtc, formatDateToBr, resolvePaidAtDate } from '../utils/date.util.js';
+import { normalizeDateToNoonUtc, formatDateToBr, resolvePaidAtDate, saoPauloMonthRange } from '../utils/date.util.js';
 
 export interface FinanceStatsFilter {
   whatsappId?: string;
@@ -30,9 +30,8 @@ export class FinanceService {
     const year = filters.year || now.getFullYear();
     const month = filters.month || (now.getMonth() + 1);
 
-    const monthDate = new Date(year, month - 1, 1);
-    const mStart = startOfMonth(monthDate);
-    const mEnd = endOfMonth(monthDate);
+    const monthDate = new Date(Date.UTC(year, month - 1, 1, 12));
+    const { start: mStart, end: mEnd } = saoPauloMonthRange(year, month);
     const todayStart = startOfDay(now);
 
     const whatsappFilter = filters.whatsappId && filters.whatsappId !== 'all' 
@@ -43,7 +42,7 @@ export class FinanceService {
     const paymentWhere: any = {
       paidAt: {
         gte: mStart,
-        lte: mEnd
+        lt: mEnd
       }
     };
     if (whatsappFilter) {
@@ -65,7 +64,7 @@ export class FinanceService {
       status: 'PAID',
       paidAt: {
         gte: mStart,
-        lte: mEnd
+        lt: mEnd
       }
     };
     if (whatsappFilter) {
@@ -85,7 +84,7 @@ export class FinanceService {
       status: 'PENDING',
       dueDate: {
         gte: mStart,
-        lte: mEnd
+        lt: mEnd
       }
     };
     if (whatsappFilter) {
@@ -183,13 +182,12 @@ export class FinanceService {
     const monthlyData = [];
 
     for (let m = 0; m < 12; m++) {
-      const monthDate = new Date(year, m, 1);
-      const mStart = startOfMonth(monthDate);
-      const mEnd = endOfMonth(monthDate);
+      const monthDate = new Date(Date.UTC(year, m, 1, 12));
+      const { start: mStart, end: mEnd } = saoPauloMonthRange(year, m + 1);
 
       // Receita do mês
       const payWhere: any = {
-        paidAt: { gte: mStart, lte: mEnd }
+        paidAt: { gte: mStart, lt: mEnd }
       };
       if (whatsappFilter) {
         payWhere.customer = { whatsappId: whatsappFilter };
@@ -198,7 +196,7 @@ export class FinanceService {
       // Despesa paga do mês
       const expWhere: any = {
         status: 'PAID',
-        paidAt: { gte: mStart, lte: mEnd }
+        paidAt: { gte: mStart, lt: mEnd }
       };
       if (whatsappFilter) {
         expWhere.whatsappId = whatsappFilter;

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../types/index.js';
 import { OfficialApiError, officialService } from '../services/official.service.js';
+import { paymentService } from '../services/payment.service.js';
 
 function handle(error: unknown, res: Response, next: NextFunction) {
   if (error instanceof OfficialApiError) {
@@ -109,6 +110,27 @@ export class OfficialController {
       const query = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/) }).strict().parse(req.query);
       res.json(await officialService.report(query.month));
     } catch (error) { handle(error, res, next); }
+  }
+
+  async markCustomerPaid(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const body = z.object({
+        amount: z.number().positive(),
+        dueDateReference: z.string().or(z.date()),
+        notes: z.string().trim().max(500).optional()
+      }).strict().parse(req.body);
+      const result = await paymentService.markAsPaid(req.params.id, { ...body, recordedByUserId: req.user!.userId });
+      res.status(result.duplicate ? 200 : 201).json({
+        message: result.duplicate ? 'Este pagamento já estava registrado; nenhuma cobrança foi duplicada.' : 'Pagamento registrado e próximo ciclo atualizado.',
+        ...result
+      });
+    } catch (error: any) {
+      if (error?.status === 409) {
+        res.status(409).json({ code: 'PAYMENT_CYCLE_CHANGED', error: error.message });
+        return;
+      }
+      handle(error, res, next);
+    }
   }
 
   async migrate(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {

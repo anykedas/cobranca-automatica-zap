@@ -170,6 +170,7 @@ model User {
   sentMessages OfficialMessage[] @relation("MessageAuthor")
   metaChanges  MetaAudit[]
   uploadedMedia UploadedMedia[]
+  paymentsRecorded Payment[] @relation("PaymentRecordedBy")
 
   @@map("users")
 }
@@ -256,12 +257,15 @@ model Payment {
   dueDateReference DateTime
   notes            String?  @db.Text
   createdAt        DateTime @default(now())
+  recordedByUserId String?
 
-  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer  Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  recordedBy User?  @relation("PaymentRecordedBy", fields: [recordedByUserId], references: [id], onDelete: SetNull)
 
   @@index([customerId])
   @@index([paidAt])
   @@index([customerId, dueDateReference])
+  @@index([recordedByUserId])
   @@map("payments")
 }
 

@@ -33,7 +33,7 @@ export class PaymentService {
   /**
    * Confirma o pagamento do cliente, grava histórico e avança o vencimento para o próximo ciclo
    */
-  async markAsPaid(customerId: string, data?: { amount?: number; paidAt?: Date | string; notes?: string; dueDateReference?: string | Date }) {
+  async markAsPaid(customerId: string, data?: { amount?: number; paidAt?: Date | string; notes?: string; dueDateReference?: string | Date; recordedByUserId?: string }) {
     const paidAt = resolvePaidAtDate(data?.paidAt);
     const result = await prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
@@ -44,18 +44,17 @@ export class PaymentService {
       const customer = await tx.customer.findUnique({ where: { id: customerId } });
       if (!customer) throw new Error('Cliente não encontrado.');
       const currentDueDate = normalizeDateToNoonUtc(customer.dueDate);
-      if (data?.dueDateReference && normalizeDateToNoonUtc(data.dueDateReference).getTime() !== currentDueDate.getTime()) {
-        const conflict = new Error('O vencimento do cliente mudou. Atualize os dados antes de confirmar o pagamento.') as Error & { status: number };
-        conflict.status = 409;
-        throw conflict;
-      }
-      const cycleStart = new Date(Date.UTC(currentDueDate.getUTCFullYear(), currentDueDate.getUTCMonth(), currentDueDate.getUTCDate()));
-      const cycleEnd = new Date(Date.UTC(currentDueDate.getUTCFullYear(), currentDueDate.getUTCMonth(), currentDueDate.getUTCDate() + 1));
+      const cycleReference = data?.dueDateReference ? normalizeDateToNoonUtc(data.dueDateReference) : currentDueDate;
+      const cycleStart = new Date(Date.UTC(cycleReference.getUTCFullYear(), cycleReference.getUTCMonth(), cycleReference.getUTCDate()));
+      const cycleEnd = new Date(Date.UTC(cycleReference.getUTCFullYear(), cycleReference.getUTCMonth(), cycleReference.getUTCDate() + 1));
       const existingPayment = await tx.payment.findFirst({
-        where: { customerId, dueDateReference: { gte: cycleStart, lt: cycleEnd } }, select: { id: true }
+        where: { customerId, dueDateReference: { gte: cycleStart, lt: cycleEnd } }
       });
       if (existingPayment) {
-        const conflict = new Error('O pagamento deste ciclo já foi registrado.') as Error & { status: number };
+        return { payment: existingPayment, updatedCustomer: { ...customer, dueDate: currentDueDate }, nextDueDate: currentDueDate, duplicate: true };
+      }
+      if (cycleReference.getTime() !== currentDueDate.getTime()) {
+        const conflict = new Error('O vencimento do cliente mudou. Atualize os dados antes de confirmar o pagamento.') as Error & { status: number };
         conflict.status = 409;
         throw conflict;
       }
@@ -70,6 +69,7 @@ export class PaymentService {
           amount: paidAmount,
           paidAt,
           dueDateReference: currentDueDate,
+          recordedByUserId: data?.recordedByUserId,
           notes: data?.notes || `Pagamento registrado com sucesso. Próximo ciclo: ${formatDateToBr(nextDueDate)}`
         }
       });
@@ -93,7 +93,7 @@ export class PaymentService {
         data: { lastErrorCode: 'PAYMENT_RECORDED_DURING_SEND', lastError: 'Pagamento registrado enquanto o envio estava em andamento; conferir o resultado da Meta.' }
       });
 
-      return { payment, updatedCustomer, nextDueDate };
+      return { payment, updatedCustomer, nextDueDate, duplicate: false };
     }, { timeout: 15_000 });
 
     return result;
