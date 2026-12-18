@@ -13,7 +13,7 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 | 2 | Aprovado | Cliente API, mock, AES-GCM, templates, migrations e 12/12 testes; commit `6928100` |
 | 3 | Aprovado | Webhook e mídia commit `b385575`; 15/15 testes integrados, migrações vazia/legada sem drift |
 | 4 | Aprovado | Scheduler e outbox commit `9763a89`; cenários de simulação e worker injetado passaram |
-| 5 | Pendente | API, sessões, permissões, migração e backup |
+| 5 | Aprovado | API móvel e integrações locais; commits de código `c65fc66` e `85f0f94`; teste API 1/1 no banco descartável |
 | 6 | Pendente | Configuração Meta, painel, conversas e exportação/importação |
 | 7 | Pendente | APK assinado, alertas e instalação |
 | 8 | Pendente | E2E, testes e CI |
@@ -73,7 +73,8 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 - FCM backend usa token nativo e credencial do servidor, conteúdo genérico sem PII, token mascarado e acesso por usuário; worker PostgreSQL com lease/retry e sem reivindicar tarefas sem configuração Firebase. `docs/whatsapp/api-app.md` descreve o contrato. Importação e envio continuam limitados à conta oficial ONE.
 - Validação final: migrations 40000 e 50000 aplicadas nas seis bases PostgreSQL descartáveis e diff Prisma sem diferenças. `npm run build` passou; `npm test` passou 16, pulou 6 integrações condicionais. Integrações específicas: API 1/1, auth 1/1, dispatch 5/5 e webhook 3/3. API exercitou permissões, máscara, importação/exportação JSON/CSV, bloqueio TWO/UNKNOWN, janela de texto/mídia, mensagem humana, migração e auditoria. Teste webhook verificou push genérico. Nenhum teste acessou Meta/FCM externos.
 - Um primeiro teste da API apontou import ausente de `Prisma` no próprio arquivo de teste; foi corrigido e repetido com sucesso. O primeiro disparo de integração foi separado por bancos para evitar que fixtures se cruzem. Sem alteração/deploy em produção, sem envio real.
-- Commit de código desta etapa: pendente de registro após revisão final/staging.
+- Commit principal `c65fc66`; correção de consistência de origem/canal, dados de origem no financeiro e ator legível na auditoria em `85f0f94`. `npx tsc --noEmit` passou após a correção e o teste HTTP da API passou 1/1 na repetição final, com autenticação, perfil sem permissão administrativa, configuração cifrada/máscara, preview/restore idempotente, export JSON/CSV, bloqueio de TWO e UNKNOWN, janela 24h de texto/mídia, resposta humana, migração e auditoria.
+- A repetição do teste precisou remover dois contatos de visualização da base descartável `api_test`; nenhum dado real foi usado. Uma tentativa de `npm run build` após o follow-up foi impedida pelo Windows (`EPERM` ao substituir `query_engine-windows.dll.node` enquanto o backend de desenvolvimento estava em execução); o typecheck passou. Vou repetir o build depois de encerrar os servidores locais.
 
 ## Dependências externas e riscos observados
 
