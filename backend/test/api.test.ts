@@ -189,6 +189,15 @@ test('API administrativa, backup completo e abertura de conversa preservam limit
   assert.equal((await prisma.officialMessage.count({ where: { conversationId: openedBody.conversation.id, direction: 'OUTBOUND' } })), 1);
   assert.equal((await prisma.conversation.findUniqueOrThrow({ where: { id: openedBody.conversation.id } })).pendingReply, false);
 
+  const officialAccount = await prisma.whatsAppAccount.findUniqueOrThrow({ where: { scope: 'ONE' } });
+  await prisma.whatsAppAccount.update({ where: { id: officialAccount.id }, data: { active: true } });
+  const changeToBackupOrigin = await request(`/customers/${officialCustomerId}`, adminToken, { method: 'PUT', body: JSON.stringify({ originNumber: 'TWO' }) });
+  assert.equal(changeToBackupOrigin.status, 200);
+  assert.equal((await prisma.customer.findUniqueOrThrow({ where: { id: officialCustomerId } })).channel, 'MANUAL');
+  const changeBackToOfficialOrigin = await request(`/customers/${officialCustomerId}`, adminToken, { method: 'PUT', body: JSON.stringify({ originNumber: 'ONE' }) });
+  assert.equal(changeBackToOfficialOrigin.status, 200);
+  assert.equal((await prisma.customer.findUniqueOrThrow({ where: { id: officialCustomerId } })).channel, 'OFFICIAL');
+
   const attemptMigration = await request(`/customers/${uuid}/migrate`, adminToken, { method: 'POST', body: '{}' });
   assert.equal(attemptMigration.status, 422, 'modelo sem aprovação nunca inicia migração');
   const account = await prisma.whatsAppAccount.findUniqueOrThrow({ where: { scope: 'ONE' } });
@@ -222,5 +231,6 @@ test('API administrativa, backup completo e abertura de conversa preservam limit
   const auditBody = await audit.text();
   assert.doesNotMatch(auditBody, /access-token-secret-value|app-secret-private-value|backup inválido como prova/);
   assert.match(auditBody, /CONFIGURATION_SAVED/);
+  assert.match(auditBody, /api-admin-test@example.invalid/);
   assert.ok((await prisma.payment.count({ where: { customerId: uuid } })) === 0);
 });

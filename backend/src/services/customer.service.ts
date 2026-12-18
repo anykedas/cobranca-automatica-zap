@@ -437,6 +437,7 @@ export class CustomerService {
 
     const dueDate = normalizeDateToNoonUtc(data.dueDate);
 
+    const officialAccount = await prisma.whatsAppAccount.findUnique({ where: { scope: 'ONE' }, select: { active: true } });
     return await prisma.customer.create({
       data: {
         name: data.name.trim(),
@@ -450,7 +451,7 @@ export class CustomerService {
         status: data.status || 'ACTIVE',
         notes: data.notes?.trim() || null,
         originNumber: data.originNumber || 'UNKNOWN',
-        channel: 'MANUAL',
+        channel: data.originNumber === 'ONE' && officialAccount?.active ? 'OFFICIAL' : 'MANUAL',
         migrationStatus: 'NOT_MIGRATED'
       },
       include: {
@@ -476,6 +477,13 @@ export class CustomerService {
       await tx.$queryRaw`SELECT "id" FROM "customers" WHERE "id" = ${id} FOR UPDATE`;
       const current = await tx.customer.findUnique({ where: { id } });
       if (!current) throw new Error('Cliente não encontrado para atualização.');
+      const officialAccount = await tx.whatsAppAccount.findUnique({ where: { scope: 'ONE' }, select: { active: true } });
+      const nextOrigin = data.originNumber || current.originNumber;
+      const nextChannel = nextOrigin === 'ONE' && officialAccount?.active
+        ? { channel: 'OFFICIAL' as const }
+        : data.channel === 'MANUAL' || (data.originNumber && nextOrigin !== 'ONE')
+          ? { channel: 'MANUAL' as const, migrationStatus: 'NOT_MIGRATED' as const, migratedAt: null }
+          : {};
       const updated = await tx.customer.update({
         where: { id },
         data: {
@@ -490,7 +498,7 @@ export class CustomerService {
         ...(data.status ? { status: data.status } : {}),
         ...(data.notes !== undefined ? { notes: data.notes?.trim() || null } : {}),
         ...(data.originNumber ? { originNumber: data.originNumber } : {}),
-        ...(data.channel === 'MANUAL' ? { channel: 'MANUAL', migrationStatus: 'NOT_MIGRATED', migratedAt: null } : {})
+        ...nextChannel
         },
         include: { whatsapp: { select: { id: true, name: true, status: true, phone: true } } }
       });

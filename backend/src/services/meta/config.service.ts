@@ -250,7 +250,7 @@ export class MetaConfigurationService {
     const account = await getAccount();
     return prisma.metaAudit.findMany({
       where: { accountId: account.id }, take: Math.min(100, Math.max(1, limit)), orderBy: { createdAt: 'desc' },
-      select: { id: true, actorId: true, action: true, fields: true, result: true, createdAt: true }
+      select: { id: true, actorId: true, actor: { select: { name: true, email: true } }, action: true, fields: true, result: true, createdAt: true }
     });
   }
 }
