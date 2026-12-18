@@ -37,7 +37,7 @@ sudo DEPLOY_IMAGE_TAG=<sha-completo-de-40-caracteres> bash scripts/update.sh
 sudo bash scripts/rollback.sh <sha-anterior-completo-de-40-caracteres>
 ```
 
-O rollback troca apenas imagens de backend/frontend e aguarda healthcheck. Não desfaz migrations; estas devem continuar aditivas e compatíveis com a versão anterior. Se schema ou dados precisarem ser revertidos, interrompa o scheduler/transporte, preserve eventos e use o procedimento de recuperação testado em banco separado; não rode `restore.sh` no banco ativo sem validar o destino.
+O rollback troca apenas imagens de backend/frontend e aguarda healthcheck. Não desfaz migrations; estas devem continuar aditivas e compatíveis com a versão anterior. Os scripts não usam `--remove-orphans`: este servidor tem containers antigos Redis/Evolution parados no mesmo projeto Compose e eles devem ser preservados até revisão explícita dos serviços e dados. Se schema ou dados precisarem ser revertidos, interrompa o scheduler/transporte, preserve eventos e use o procedimento de recuperação testado em banco separado; não rode `restore.sh` no banco ativo sem validar o destino.
 
 ## Verificação após publicação
 
