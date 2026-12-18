@@ -182,12 +182,16 @@ test('API administrativa, backup completo e abertura de conversa preservam limit
     conversationId: openedBody.conversation.id, direction: 'INBOUND', kind: 'TEXT', status: 'RECEIVED',
     body: 'Dúvida de fixture', wamid: 'wamid.api-inbound', providerTimestamp: inboundAt, createdAt: inboundAt
   } });
+  const pendingList = await request('/official/conversations?pending=true&unread=true', adminToken);
+  assert.equal((await pendingList.json() as { conversations: Array<{ id: string }> }).conversations.some((item) => item.id === openedBody.conversation.id), true);
   const humanReply = await request(`/official/conversations/${openedBody.conversation.id}/messages`, adminToken, {
     method: 'POST', body: JSON.stringify({ kind: 'TEXT', clientRequestId: 'api-human-reply-001', text: 'Resposta enviada pela pessoa' })
   });
   assert.equal(humanReply.status, 201);
   assert.equal((await prisma.officialMessage.count({ where: { conversationId: openedBody.conversation.id, direction: 'OUTBOUND' } })), 1);
   assert.equal((await prisma.conversation.findUniqueOrThrow({ where: { id: openedBody.conversation.id } })).pendingReply, false);
+  const clearedPendingList = await request('/official/conversations?pending=true', adminToken);
+  assert.equal((await clearedPendingList.json() as { conversations: Array<{ id: string }> }).conversations.some((item) => item.id === openedBody.conversation.id), false);
 
   const officialAccount = await prisma.whatsAppAccount.findUniqueOrThrow({ where: { scope: 'ONE' } });
   await prisma.whatsAppAccount.update({ where: { id: officialAccount.id }, data: { active: true } });

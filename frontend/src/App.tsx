@@ -14,14 +14,19 @@ import { ContactCenter } from './pages/ContactCenter.js';
 import { Modal } from './components/Modal.js';
 import { Customer } from './types/index.js';
 import api from './services/api.js';
+import { MetaIntegration } from './pages/MetaIntegration.js';
+import { OfficialInbox } from './pages/OfficialInbox.js';
+import { Dispatches } from './pages/Dispatches.js';
 
 export function App() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
   const isStandalonePwa = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
   const [currentTab, setCurrentTab] = useState(isStandalonePwa ? 'contatos' : 'dashboard');
   const [customerNavigationFilter, setCustomerNavigationFilter] = useState<{ dueFilter?: 'ALL' | 'OVERDUE' | 'TODAY' | 'TOMORROW'; contactFilter?: 'ALL' | 'AWAITING' | 'SENT_TODAY'; statusFilter?: 'ALL' | 'ACTIVE' | 'INACTIVE' }>({});
   const navigateToCustomers = (filters: { dueFilter?: 'ALL' | 'OVERDUE' | 'TODAY' | 'TOMORROW'; contactFilter?: 'ALL' | 'AWAITING' | 'SENT_TODAY'; statusFilter?: 'ALL' | 'ACTIVE' | 'INACTIVE' }) => { setCustomerNavigationFilter(filters); setCurrentTab('clientes'); };
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pendingOfficialCustomerId, setPendingOfficialCustomerId] = useState<string | undefined>();
+  const navigateToOfficial = (customerId?: string) => { setPendingOfficialCustomerId(customerId); setCurrentTab('oficial'); };
 
   // Modal Global de Pagamento (pode ser acionado tanto pelo Dashboard quanto por Clientes)
   const [payModalCustomer, setPayModalCustomer] = useState<Customer | null>(null);
@@ -84,7 +89,10 @@ export function App() {
     financeiro: { title: 'Módulo Financeiro & Lucro', subtitle: 'Receitas aprovadas, custos de fornecedores, DRE e inadimplência' },
     historico: { title: 'Histórico de Envios', subtitle: 'Auditoria de mensagens enviadas, entregues e falhas' },
     configuracoes: { title: 'Configurações', subtitle: 'Segurança da conta e diagnóstico do sistema' },
-    backup: { title: 'Backup & Manutenção', subtitle: 'Rotinas de segurança e comandos de infraestrutura VPS' }
+    backup: { title: 'Backup & Manutenção', subtitle: 'Rotinas de segurança e comandos de infraestrutura VPS' },
+    oficial: { title: 'WhatsApp Oficial', subtitle: 'Conversas recebidas e respostas humanas pelo número 1' },
+    integracaoMeta: { title: 'Integração Meta', subtitle: 'Configure credenciais, webhook e modo de envio' },
+    enviosMeta: { title: 'Envios Meta', subtitle: 'Fila, simulações e auditoria administrativa' }
   };
 
   const currentInfo = tabTitles[currentTab] || tabTitles.dashboard;
@@ -116,13 +124,16 @@ export function App() {
               onOpenPayModal={handleOpenGlobalPayModal}
             />
           )}
-          {currentTab === 'contatos' && <ContactCenter />}
-          {currentTab === 'clientes' && <Customers key={`${customerNavigationFilter.dueFilter || 'ALL'}-${customerNavigationFilter.contactFilter || 'ALL'}-${customerNavigationFilter.statusFilter || 'ALL'}`} initialDueFilter={customerNavigationFilter.dueFilter} initialContactFilter={customerNavigationFilter.contactFilter} initialStatusFilter={customerNavigationFilter.statusFilter} />}
+          {currentTab === 'contatos' && <ContactCenter onNavigateToOfficial={navigateToOfficial} />}
+          {currentTab === 'clientes' && <Customers key={`${customerNavigationFilter.dueFilter || 'ALL'}-${customerNavigationFilter.contactFilter || 'ALL'}-${customerNavigationFilter.statusFilter || 'ALL'}`} initialDueFilter={customerNavigationFilter.dueFilter} initialContactFilter={customerNavigationFilter.contactFilter} initialStatusFilter={customerNavigationFilter.statusFilter} onNavigateToOfficial={navigateToOfficial} />}
           {currentTab === 'cobrancas' && <BillingRules />}
-          {currentTab === 'financeiro' && <Financial />}
+          {currentTab === 'financeiro' && <Financial onNavigateToOfficial={navigateToOfficial} />}
           {currentTab === 'historico' && <MessageHistory />}
           {currentTab === 'configuracoes' && <SettingsPage />}
           {currentTab === 'backup' && <BackupPage />}
+          {currentTab === 'oficial' && <OfficialInbox initialCustomerId={pendingOfficialCustomerId} />}
+          {currentTab === 'integracaoMeta' && user?.role === 'ADMIN' && <MetaIntegration />}
+          {currentTab === 'enviosMeta' && user?.role === 'ADMIN' && <Dispatches />}
         </main>
       </div>
 

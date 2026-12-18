@@ -20,6 +20,8 @@ interface ContactItem {
     dueDate: string;
     status: 'ACTIVE' | 'INACTIVE';
     amount: number | string | null;
+    originNumber?: 'ONE' | 'TWO' | 'UNKNOWN';
+    channel?: 'MANUAL' | 'OFFICIAL';
   };
 }
 interface Summary { total: number; pending: number; opened: number; completed: number; }
@@ -35,7 +37,7 @@ const phoneDigits = (phone: string) => {
 const whatsappDesktopUrl = (phone: string, message: string) => 'whatsapp://send?phone=' + phoneDigits(phone) + '&text=' + encodeURIComponent(message);
 const DEFAULT_MESSAGE = 'Ol?, {nome}! Tudo bem?\n\nEstou entrando em contato para informar que meu n?mero anterior foi bloqueado e, por isso, estou utilizando este novo n?mero para continuar nosso atendimento.\n\nA partir de agora, este ser? meu n?mero de contato. Pe?o, por gentileza, que salve este n?mero na sua agenda para facilitar nossas pr?ximas conversas.\n\nQualquer d?vida ou necessidade, pode falar comigo por aqui.\n\nObrigado pela compreens?o!';
 
-export const ContactCenter: React.FC = () => {
+export const ContactCenter: React.FC<{ onNavigateToOfficial?: (customerId: string) => void }> = ({ onNavigateToOfficial }) => {
   const [items, setItems] = useState<ContactItem[]>([]);
   const [summary, setSummary] = useState<Summary>({ total: 0, pending: 0, opened: 0, completed: 0 });
   const [mode, setMode] = useState<Mode>(() => (localStorage.getItem('contact_center_mode') as Mode) || 'automatic');
@@ -87,6 +89,11 @@ export const ContactCenter: React.FC = () => {
   const progressPercent = summary.total ? Math.round((summary.completed / summary.total) * 100) : 0;
 
   const openWhatsApp = async (item: ContactItem) => {
+    if (item.customer.channel === 'OFFICIAL') {
+      onNavigateToOfficial?.(item.customerId);
+      setNotice('Abrindo a conversa do número oficial no sistema.');
+      return;
+    }
     const digits = phoneDigits(item.customer.phone);
     if (!digits || digits.length < 12) {
       setNotice('O telefone deste cadastro parece inv?lido. Confira o n?mero antes de continuar.');

@@ -10,7 +10,10 @@ import {
   X,
   CreditCard,
   DollarSign,
-  ListChecks
+  ListChecks,
+  MessageSquare,
+  ShieldCheck,
+  Activity
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.js';
 
@@ -38,6 +41,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'historico', label: 'Histórico de Contatos', icon: History },
     { id: 'configuracoes', label: 'Configurações', icon: Settings },
     { id: 'backup', label: 'Backup & Sistema', icon: Database },
+    { id: 'oficial', label: 'WhatsApp Oficial', icon: MessageSquare },
+    ...(user?.role === 'ADMIN' ? [
+      { id: 'integracaoMeta', label: 'Integração Meta', icon: ShieldCheck },
+      { id: 'enviosMeta', label: 'Envios Meta', icon: Activity }
+    ] : [])
   ];
 
   const handleSelect = (tabId: string) => {

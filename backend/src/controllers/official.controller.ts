@@ -14,6 +14,7 @@ function handle(error: unknown, res: Response, next: NextFunction) {
 const listSchema = z.object({
   search: z.string().max(100).optional(),
   unread: z.enum(['true', 'false']).optional(),
+  pending: z.enum(['true', 'false']).optional(),
   cursor: z.string().uuid().optional(),
   limit: z.coerce.number().int().min(1).max(50).optional()
 }).strict();
@@ -40,7 +41,7 @@ export class OfficialController {
   async listConversations(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const query = listSchema.parse(req.query);
-      const result = await officialService.listConversations({ ...query, unread: query.unread === 'true' });
+      const result = await officialService.listConversations({ ...query, unread: query.unread === 'true', pending: query.pending === 'true' });
       res.json(result);
     } catch (error) { handle(error, res, next); }
   }

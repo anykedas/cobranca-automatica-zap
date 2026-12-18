@@ -16,7 +16,7 @@ No servidor, configure `FCM_PROJECT_ID` e monte a conta de serviço em `GOOGLE_A
 
 ## Conversas e mensagens
 
-- `GET /official/conversations?search=&unread=true&limit=25&cursor=`: lista paginada do número oficial.
+- `GET /official/conversations?search=&unread=true&pending=true&limit=25&cursor=`: lista paginada do número oficial; `unread` filtra mensagens não lidas e `pending` filtra conversas aguardando resposta humana.
 - `GET /official/conversations/:id/messages?limit=50&cursor=`: histórico e estado da janela de 24 horas.
 - `POST /official/conversations` com `{ customerId }`: abre/recupera conversa sem enviar mensagem.
 - `PATCH /official/conversations/:id/read`: marca leitura.

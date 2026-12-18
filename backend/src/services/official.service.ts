@@ -90,10 +90,14 @@ export class OfficialService {
     }) };
   }
 
-  async listConversations(input: { search?: string; unread?: boolean; cursor?: string; limit?: number }) {
+  async listConversations(input: { search?: string; unread?: boolean; pending?: boolean; cursor?: string; limit?: number }) {
     const account = await officialAccount();
     const take = Math.min(50, Math.max(1, input.limit || 25));
-    const where: Prisma.ConversationWhereInput = { accountId: account.id, ...(input.unread ? { unreadCount: { gt: 0 } } : {}) };
+    const where: Prisma.ConversationWhereInput = {
+      accountId: account.id,
+      ...(input.unread ? { unreadCount: { gt: 0 } } : {}),
+      ...(input.pending ? { pendingReply: true } : {})
+    };
     if (input.search?.trim()) {
       const term = input.search.trim();
       where.OR = [
