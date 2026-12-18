@@ -1,8 +1,8 @@
-# Cobrança WhatsApp — Central de Contatos
+# Cobrança WhatsApp — contatos, cobrança manual e canal oficial
 
-Aplicação web para organizar clientes, vencimentos, pagamentos, despesas e o histórico de contatos de cobrança. O operador prepara e revisa a mensagem no painel e conclui o envio manualmente pelo WhatsApp Desktop ou WhatsApp Web.
+Aplicação web e app Android para organizar contatos, vencimentos, pagamentos, conversas e o canal oficial do WhatsApp. O número 1 pode usar a Cloud API da Meta quando a conta e o uso forem elegíveis. O número 2 permanece manual no aparelho.
 
-> **Transparência do produto:** o sistema não dispara mensagens automaticamente, não lê conversas e não mantém uma sessão do WhatsApp conectada. O botão de contato abre o link oficial `wa.me`; o envio depende da confirmação do operador no próprio WhatsApp.
+> **Transparência do produto:** o scheduler pode enviar somente lembretes D-1 e D+1 quando explicitamente habilitado, com consentimento, número 1, modelos aprovados e elegibilidade da conta. Ele nunca responde clientes. Respostas são escritas por uma pessoa na caixa oficial web ou no app Android. Contatos do número 2 continuam manuais até migração individual confirmada. Não registrar o número 2 na Meta.
 
 ## Recursos
 
@@ -14,16 +14,22 @@ Aplicação web para organizar clientes, vencimentos, pagamentos, despesas e o h
 - Histórico de contatos com estados separados para link acionado e envio confirmado manualmente.
 - Configurações da empresa, chave PIX e link de pagamento.
 - Aplicação instalável como PWA em navegadores compatíveis.
+- Painel visual de integração Meta, acessível somente a administrador, com teste de conexão sem envio, status em português, campos de credenciais mascarados, token/URL do webhook e modos desligado/simulação/ativo.
+- Caixa oficial de conversas com janela de 24 horas e respostas humanas, mídia permitida e modelos aprovados.
+- Identificação da origem ONE/TWO/UNKNOWN, opt-in/opt-out e migração individual para o número oficial.
+- Backup de todos os contatos em JSON reimportável ou CSV que abre no Excel, sem filtro e com prévia de importação.
+- App Android Expo para contatos, conversas, vencimentos/relatório, alertas e backups. O APK final depende do vínculo/login EAS, assinatura e configuração Firebase; veja o status atual abaixo.
 
 ## Tecnologias
 
 | Camada | Tecnologia |
 | --- | --- |
-| Interface | React 18, TypeScript, Vite e Tailwind CSS |
+| Interface web | React, TypeScript, Vite e Tailwind CSS |
 | API | Node.js 22, TypeScript, Express e Zod |
 | Persistência | PostgreSQL 16 e Prisma ORM |
 | Servidor web | Nginx |
 | Execução | Docker e Docker Compose |
+| App | React Native, Expo SDK 58, Expo Router e SecureStore |
 | Qualidade | Node Test Runner, TypeScript e GitHub Actions |
 
 ## Executar localmente
@@ -37,6 +43,8 @@ Requisitos: Docker Desktop ou Docker Engine com o plugin Docker Compose.
 
 ```bash
 docker compose config --quiet
+docker compose up -d postgres
+docker compose run --build --rm --no-deps --entrypoint prisma backend migrate deploy
 docker compose up -d --build
 docker compose ps
 ```
@@ -59,8 +67,22 @@ O PostgreSQL e a API não publicam portas diretamente no host. O Nginx encaminha
 | `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Credenciais do PostgreSQL |
 | `CORS_ORIGINS` | Origens autorizadas, separadas por vírgula |
 | `TZ` | Fuso horário; padrão recomendado `America/Sao_Paulo` |
+| `META_CONFIG_KEY` | Chave Base64 de 32 bytes; scripts de instalação/update criam uma vez se estiver ausente e recusam substituir uma chave que protegeria segredos existentes |
+| `META_TRANSPORT` | `mock` ou `live`; comece pelo modo seguro e não ative envio real sem elegibilidade e validação |
+| `META_BILLING_ELIGIBLE` | Precisa ser explicitamente confirmado no servidor antes de qualquer ativação real |
+| `PUBLIC_BASE_URL` | URL pública HTTPS usada pelo webhook Meta |
 
 O arquivo `.env` contém segredos e não deve ser versionado, enviado por e-mail ou incluído em backups compartilhados. A conta administrativa existente não é sobrescrita pelo seed em reinicializações.
+
+Segredos Meta (token da API, App Secret e token de verificação) são cifrados no banco com a chave de ambiente do servidor. A interface não recebe o valor integral após salvar; a auditoria registra autor, instante e campos, sem valores. O app Android nunca recebe credenciais Meta ou Firebase.
+
+## Canal oficial Meta e app Android
+
+- A tela **Integração Meta** permite que um administrador insira credenciais e IDs visualmente, ajuste nome/idioma dos modelos, copie URL e token de webhook e teste conexão. O teste faz leitura de metadados, sem mensagem. A configuração começa desligada/simulada.
+- A Meta cobra pelo uso conforme suas regras de mensagens; não há plano de assinatura a comprar neste projeto. O Rosano cadastra o cartão no portal Meta somente durante ativação. Não colocar dados de cartão em código, chat ou `.env`.
+- A política da Meta para atividade de cobrança deve ser confirmada antes da ativação real; se o caso não for permitido ou permanecer incerto, manter simulação. Nunca alterar a classificação ou contornar a política.
+- Ver [contrato de API e backup](docs/whatsapp/api-app.md), [guia do app/APK sem Android Studio](docs/whatsapp/app-android.md), [templates e aprovação](docs/whatsapp/templates.md), [chaves e recuperação](docs/whatsapp/chaves-e-segredos.md) e [publicação, deploy e rollback](docs/whatsapp/deploy.md).
+- Situação deste checkout: app, painel e documentação estão no branch `codex/whatsapp-oficial`; ainda não há APK assinado, CI remota, imagens GHCR ou deploy. Veja [STATUS-EXECUCAO.md](STATUS-EXECUCAO.md) antes de operar.
 
 ## Testes e validação
 
@@ -93,7 +115,7 @@ Crie um backup do banco:
 bash scripts/backup.sh
 ```
 
-O arquivo contém apenas o dump PostgreSQL; credenciais não são copiadas para o pacote. Armazene o backup em local restrito e mantenha cópias externas criptografadas.
+O arquivo contém o dump PostgreSQL e a mídia persistida; `.env`, chave Meta e credenciais Firebase não entram no pacote. O script registra SHA-256 e mantém permissões restritas. Armazene a cópia em local seguro e mantenha cópia externa criptografada. Backups antigos sem `media.tar.gz` ainda restauram o banco e deixam a mídia atual intacta.
 
 A restauração substitui os dados atuais e exige confirmação explícita:
 

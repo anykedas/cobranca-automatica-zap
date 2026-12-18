@@ -28,4 +28,4 @@ O perfil `preview` gera APK assinado para instalação direta. A chave privada A
 - Exportação JSON/CSV é solicitada pelo operador e compartilhada pelo seletor nativo; não fica em cache permanente.
 - Mensagens de texto livre só podem ser enviadas dentro da janela de 24h. Fora dela, o app exige modelo de utilidade aprovado.
 
-Ver o [guia detalhado do app e APK sem Android Studio](../docs/whatsapp/app-android.md), o [contrato da API](../docs/whatsapp/api-app.md) e [estado de credenciais externas](../FIREBASE-SETUP.md).
+Ver o [guia detalhado do app e APK sem Android Studio](../docs/whatsapp/app-android.md), o [contrato da API](../docs/whatsapp/api-app.md) e o [status das credenciais e dependências externas](../STATUS-EXECUCAO.md).

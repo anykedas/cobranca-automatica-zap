@@ -43,7 +43,7 @@ O app nunca responde automaticamente. Respostas são enviadas por uma pessoa pel
 5. Use **Enviar teste de alerta**. O push tem título e corpo genéricos, sem nome, telefone, cobrança ou mensagem; o toque abre a conversa pelo identificador opaco.
 6. Teste com o app em segundo plano e com o processo encerrado pelo sistema. Confirme canal, som, vibração, permissão e otimização de bateria. A parada forçada pelo usuário pode impedir entrega até abrir o app outra vez.
 
-Sem Firebase no APK, conversas e backups continuam disponíveis, mas push remoto não pode ser considerado entregue. `FIREBASE-SETUP.md` acompanha apenas o estado e os itens externos pendentes, sem credenciais.
+Sem Firebase no APK, conversas e backups continuam disponíveis, mas push remoto não pode ser considerado entregue. O estado das credenciais Firebase e dos demais itens externos está registrado em `STATUS-EXECUCAO.md`; valores secretos não devem ser copiados para a documentação.
 
 ## Gerar e instalar APK sem Android Studio
 
