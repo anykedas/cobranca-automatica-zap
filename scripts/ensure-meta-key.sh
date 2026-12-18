@@ -37,12 +37,12 @@ if docker inspect cobranca_postgres >/dev/null 2>&1; then
   fi
   DB_USER=${DB_USER:?DB_USER ausente no .env}
   DB_NAME=${DB_NAME:?DB_NAME ausente no .env}
-  HAS_META_SECRETS=$(docker exec -T cobranca_postgres psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" -tAc "SELECT to_regclass('public.meta_secrets') IS NOT NULL") || {
+  HAS_META_SECRETS=$(docker exec cobranca_postgres psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" -tAc "SELECT to_regclass('public.meta_secrets') IS NOT NULL") || {
     echo "Não foi possível conferir segredos Meta existentes; chave não gerada."
     exit 1
   }
   if [ "$HAS_META_SECRETS" = "t" ]; then
-    SECRET_COUNT=$(docker exec -T cobranca_postgres psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" -tAc "SELECT count(*) FROM public.meta_secrets") || {
+    SECRET_COUNT=$(docker exec cobranca_postgres psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" -tAc "SELECT count(*) FROM public.meta_secrets") || {
       echo "Não foi possível contar segredos Meta; chave não gerada."
       exit 1
     }
