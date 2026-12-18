@@ -45,4 +45,4 @@ Verifique `/api/health`, login autenticado, leitura mínima de clientes e pagame
 
 ## Situação deste ciclo
 
-A configuração de Compose, o workflow de publicação e os scripts estão preparados localmente, mas não foram enviados: GitHub CLI não tem autenticação nesta máquina. Não houve merge, imagem GHCR, login de pull, deploy, migration nem mudança no VPS. Antes de operar é necessário executar o CI real no GitHub, confirmar arquitetura e acesso ao registry e seguir o backup acima. O VPS observado no início tinha backend/frontend/PostgreSQL saudáveis e permanece sem alterações por esta execução.
+PRs #3 e #4 já estão em `main` (`d0a179c` e `d3fb043`); CI run 14 passou e publicou imagens GHCR por SHA, com pull confirmado no VPS. O checkout operacional foi atualizado e o backup de PostgreSQL+mídia validado antes do update. A execução parou em `ensure-meta-key.sh` antes das migrations porque `docker exec` não aceita `-T`; PostgreSQL está saudável, backend/frontend ainda estão na versão anterior, e Redis/Evolution parados e o Caddy/EvePulse foram preservados. A correção precisa passar no CI e publicar novo SHA antes de retomar o deploy.
