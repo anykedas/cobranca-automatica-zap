@@ -92,7 +92,8 @@ echo "Aplicando schema..."
 bash "${PROJECT_DIR}/scripts/prepare-migrations.sh"
 docker compose run --rm --no-deps --entrypoint prisma backend migrate deploy
 echo "Iniciando aplicação..."
-docker compose up -d --remove-orphans
+# Do not remove stopped legacy services that may share this Compose project.
+docker compose up -d
 
 sleep 10
 docker compose ps

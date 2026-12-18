@@ -56,7 +56,9 @@ export APP_IMAGE_TAG
 
 bash "${PROJECT_DIR}/scripts/prepare-migrations.sh"
 docker compose run --rm --no-deps --entrypoint prisma backend migrate deploy
-docker compose up -d --no-build --remove-orphans
+# Preserve stopped legacy services sharing this Compose project (Redis/Evolution).
+# Remove obsolete containers only after an explicit service/data audit.
+docker compose up -d --no-build
 
 echo "[6/6] Aguardando healthchecks..."
 for service in postgres backend frontend; do

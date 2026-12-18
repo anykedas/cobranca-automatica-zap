@@ -82,7 +82,7 @@ Segredos Meta (token da API, App Secret e token de verificação) são cifrados 
 - A Meta cobra pelo uso conforme suas regras de mensagens; não há plano de assinatura a comprar neste projeto. O Rosano cadastra o cartão no portal Meta somente durante ativação. Não colocar dados de cartão em código, chat ou `.env`.
 - A política da Meta para atividade de cobrança deve ser confirmada antes da ativação real; se o caso não for permitido ou permanecer incerto, manter simulação. Nunca alterar a classificação ou contornar a política.
 - Ver [contrato de API e backup](docs/whatsapp/api-app.md), [guia do app/APK sem Android Studio](docs/whatsapp/app-android.md), [templates e aprovação](docs/whatsapp/templates.md), [chaves e recuperação](docs/whatsapp/chaves-e-segredos.md) e [publicação, deploy e rollback](docs/whatsapp/deploy.md).
-- Situação deste checkout: app, painel e documentação estão no branch `codex/whatsapp-oficial`; ainda não há APK assinado, CI remota, imagens GHCR ou deploy. Veja [STATUS-EXECUCAO.md](STATUS-EXECUCAO.md) antes de operar.
+- Situação do projeto: o código está integrado em `main` e passou na CI remota; imagens imutáveis foram publicadas. Ainda não há APK assinado ou deploy em produção. O status de execução registra os bloqueios da Meta e o preflight de produção.
 
 ## Testes e validação
 
