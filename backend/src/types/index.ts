@@ -4,6 +4,7 @@ export interface AuthUserPayload {
   userId: string;
   email: string;
   role: string;
+  sessionId?: string;
 }
 
 export interface AuthenticatedRequest extends Request {

@@ -48,6 +48,13 @@ export class HistoryController {
   async openContact(req: Request, res: Response): Promise<void> {
     const { id } = req.params;
     const { message } = openContactSchema.parse(req.body || {});
+    const customer = await prisma.customer.findUnique({ where: { id }, select: { id: true, originNumber: true, channel: true } });
+    if (!customer) { res.status(404).json({ error: 'Cliente não encontrado.' }); return; }
+    const officialAccount = await prisma.whatsAppAccount.findUnique({ where: { scope: 'ONE' }, select: { active: true } });
+    if (customer.channel === 'OFFICIAL' || (customer.originNumber === 'ONE' && officialAccount?.active)) {
+      res.status(409).json({ code: 'USE_OFFICIAL_INBOX', error: 'Este contato deve ser tratado pela conversa do número oficial no sistema.' });
+      return;
+    }
     const result = await billingService.prepareManualContact(id, message);
     res.status(201).json(result);
   }

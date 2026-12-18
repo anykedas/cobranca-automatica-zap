@@ -32,7 +32,7 @@ import {
 import api from '../services/api.js';
 import { formatDateOnly, toDateInputValue } from '../utils/date.js';
 
-export const Financial: React.FC = () => {
+export const Financial: React.FC<{ onNavigateToOfficial?: (customerId: string) => void }> = ({ onNavigateToOfficial }) => {
   const currentDate = new Date();
   const [selectedMonth, setSelectedMonth] = useState<number>(currentDate.getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState<number>(currentDate.getFullYear());
@@ -779,15 +779,13 @@ export const Financial: React.FC = () => {
                         {formatCurrency(cust.amount)}
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <a
-                          href={`https://wa.me/${cust.phone.replace(/\D/g, '')}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <button
+                          onClick={() => cust.channel === 'OFFICIAL' ? onNavigateToOfficial?.(cust.id) : window.open(`https://wa.me/${cust.phone.replace(/\D/g, '')}`, '_blank', 'noopener,noreferrer')}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-xs font-bold transition-all shadow-xs"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
-                          <span>Abrir WhatsApp</span>
-                        </a>
+                          <span>{cust.channel === 'OFFICIAL' ? 'Abrir conversa oficial' : 'Abrir WhatsApp manual'}</span>
+                        </button>
                       </td>
                     </tr>
                   ))

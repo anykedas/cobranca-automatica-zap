@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import dotenv from 'dotenv';
+import path from 'node:path';
 
 dotenv.config();
 
@@ -15,11 +16,42 @@ const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000,http://1
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+const metaGraphVersion = process.env.META_GRAPH_VERSION || 'v26.0';
+if (!/^v\d+\.\d+$/.test(metaGraphVersion)) {
+  throw new Error('META_GRAPH_VERSION inválida. Use o formato vNN.N.');
+}
+const metaTransport = process.env.META_TRANSPORT || (nodeEnv === 'production' ? 'live' : 'mock');
+if (metaTransport !== 'mock' && metaTransport !== 'live') {
+  throw new Error('META_TRANSPORT deve ser mock ou live.');
+}
+const publicBaseUrl = process.env.PUBLIC_BASE_URL || '';
+if (publicBaseUrl) {
+  try {
+    const publicUrl = new URL(publicBaseUrl);
+    if ((nodeEnv === 'production' && publicUrl.protocol !== 'https:') || publicUrl.username || publicUrl.password || publicUrl.search || publicUrl.hash) {
+      throw new Error();
+    }
+  } catch {
+    throw new Error('PUBLIC_BASE_URL deve ser uma URL pública válida e HTTPS em produção.');
+  }
+}
+
 export const config = {
   port: Number.parseInt(process.env.PORT || '4000', 10),
   jwtSecret: jwtSecret || 'development-only-secret-change-before-deployment',
   nodeEnv,
-  corsOrigins
+  corsOrigins,
+  metaGraphVersion,
+  metaTransport,
+  metaBillingEligible: process.env.META_BILLING_ELIGIBLE === 'true',
+  publicBaseUrl: publicBaseUrl.replace(/\/$/, ''),
+  fcmProjectId: process.env.FCM_PROJECT_ID || '',
+  googleCredentialsFile: process.env.GOOGLE_APPLICATION_CREDENTIALS || '',
+  metaConfigKey: process.env.META_CONFIG_KEY || '',
+  metaConfigKeyVersion: Number.parseInt(process.env.META_CONFIG_KEY_VERSION || '1', 10),
+  metaConfigKeyPrevious: process.env.META_CONFIG_KEY_PREVIOUS || '',
+  metaConfigKeyPreviousVersion: Number.parseInt(process.env.META_CONFIG_KEY_PREVIOUS_VERSION || '0', 10),
+  mediaStorageDir: path.resolve(process.env.MEDIA_STORAGE_DIR || './var/media')
 };
 
 export const prisma = new PrismaClient();

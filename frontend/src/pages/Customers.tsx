@@ -30,12 +30,13 @@ import { formatDateOnly, toDateInputValue, calculateDaysDifference } from '../ut
 
 interface CustomersProps {
   onTriggerPaymentModal?: (customer: Customer) => void;
+  onNavigateToOfficial?: (customerId: string) => void;
   initialDueFilter?: 'ALL' | 'OVERDUE' | 'TODAY' | 'TOMORROW' | 'UPCOMING_3' | 'UPCOMING_7';
   initialContactFilter?: 'ALL' | 'AWAITING' | 'SENT_TODAY';
   initialStatusFilter?: 'ALL' | 'ACTIVE' | 'INACTIVE';
 }
 
-export const Customers: React.FC<CustomersProps> = ({ initialDueFilter = 'ALL', initialContactFilter = 'ALL', initialStatusFilter = 'ALL' }) => {
+export const Customers: React.FC<CustomersProps> = ({ initialDueFilter = 'ALL', initialContactFilter = 'ALL', initialStatusFilter = 'ALL', onNavigateToOfficial }) => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [whatsapps, setWhatsapps] = useState<WhatsAppInstance[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -72,6 +73,9 @@ export const Customers: React.FC<CustomersProps> = ({ initialDueFilter = 'ALL', 
     customMessage: string;
     status: CustomerStatus;
     notes: string;
+    originNumber: 'ONE' | 'TWO' | 'UNKNOWN';
+    consentAction: 'NONE' | 'OPT_IN' | 'OPT_OUT';
+    consentSource: string;
   }>({
     name: '',
     phone: '',
@@ -80,7 +84,10 @@ export const Customers: React.FC<CustomersProps> = ({ initialDueFilter = 'ALL', 
     amount: '',
     customMessage: '',
     status: 'ACTIVE',
-    notes: ''
+    notes: '',
+    originNumber: 'UNKNOWN',
+    consentAction: 'NONE',
+    consentSource: ''
   });
 
   // Formulário de Pagamento
@@ -157,7 +164,10 @@ export const Customers: React.FC<CustomersProps> = ({ initialDueFilter = 'ALL', 
       amount: '',
       customMessage: '',
       status: 'ACTIVE',
-      notes: ''
+      notes: '',
+      originNumber: 'UNKNOWN',
+      consentAction: 'NONE',
+      consentSource: ''
     });
     setCreateModalOpen(true);
   };
@@ -165,11 +175,14 @@ export const Customers: React.FC<CustomersProps> = ({ initialDueFilter = 'ALL', 
   // Salvar novo cliente
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.consentAction !== 'NONE' && !formData.consentSource.trim()) { alert('Informe como o consentimento foi registrado.'); return; }
     try {
-      await api.post('/customers', {
-        ...formData,
+      const { consentAction, consentSource, ...customerData } = formData;
+      const response = await api.post('/customers', {
+        ...customerData,
         amount: formData.amount ? parseFloat(formData.amount) : null
       });
+      if (consentAction !== 'NONE') await api.patch(`/customers/${response.data.customer.id}/consent`, { action: consentAction, source: consentSource.trim() });
       setCreateModalOpen(false);
       fetchCustomers();
     } catch (error: any) {
@@ -188,7 +201,10 @@ export const Customers: React.FC<CustomersProps> = ({ initialDueFilter = 'ALL', 
       amount: customer.amount ? String(customer.amount) : '',
       customMessage: customer.customMessage || '',
       status: customer.status,
-      notes: customer.notes || ''
+      notes: customer.notes || '',
+      originNumber: customer.originNumber || 'UNKNOWN',
+      consentAction: 'NONE',
+      consentSource: ''
     });
     setEditModalOpen(true);
   };
@@ -197,11 +213,14 @@ export const Customers: React.FC<CustomersProps> = ({ initialDueFilter = 'ALL', 
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCustomer) return;
+    if (formData.consentAction !== 'NONE' && !formData.consentSource.trim()) { alert('Informe como o consentimento foi registrado.'); return; }
     try {
+      const { consentAction, consentSource, ...customerData } = formData;
       await api.put(`/customers/${selectedCustomer.id}`, {
-        ...formData,
+        ...customerData,
         amount: formData.amount ? parseFloat(formData.amount) : null
       });
+      if (consentAction !== 'NONE') await api.patch(`/customers/${selectedCustomer.id}/consent`, { action: consentAction, source: consentSource.trim() });
       setEditModalOpen(false);
       fetchCustomers();
     } catch (error: any) {
@@ -278,6 +297,11 @@ export const Customers: React.FC<CustomersProps> = ({ initialDueFilter = 'ALL', 
   // Abre o chat oficial com a mensagem preenchida. O envio continua manual.
   const handleOpenWhatsApp = async () => {
     if (!selectedCustomer) return;
+    if (selectedCustomer.channel === 'OFFICIAL') {
+      setSendMsgModalOpen(false);
+      onNavigateToOfficial?.(selectedCustomer.id);
+      return;
+    }
     const popup = window.open('about:blank', '_blank');
     try {
       setIsSendingManual(true);
@@ -470,7 +494,8 @@ export const Customers: React.FC<CustomersProps> = ({ initialDueFilter = 'ALL', 
 
                     <td className="px-5 py-3.5">
                       <div className="font-medium text-slate-800">{cust.phone}</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">Contato manual pelo WhatsApp</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">{cust.channel === 'OFFICIAL' ? 'Canal oficial · número 1' : cust.originNumber === 'TWO' ? 'Número 2 · backup manual' : cust.originNumber === 'ONE' ? 'Origem número 1 · canal manual' : 'Origem a confirmar · canal manual'}</div>
+                      <div className={`text-[10px] mt-0.5 ${cust.optOutAt ? 'text-rose-700' : cust.optInAt ? 'text-emerald-700' : 'text-amber-700'}`}>{cust.optOutAt ? 'Opt-out · não enviar' : cust.optInAt ? 'Permissão oficial registrada' : 'Sem consentimento oficial'}</div>
                     </td>
 
                     {/* Vencimento e Badge */}
@@ -655,6 +680,35 @@ export const Customers: React.FC<CustomersProps> = ({ initialDueFilter = 'ALL', 
             </div>
 
 
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Origem do contato</label>
+              <select value={formData.originNumber} onChange={(e) => setFormData({ ...formData, originNumber: e.target.value as 'ONE' | 'TWO' | 'UNKNOWN' })} className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <option value="UNKNOWN">A confirmar</option>
+                <option value="ONE">Número 1 · chip/SMS</option>
+                <option value="TWO">Número 2 · backup manual</option>
+              </select>
+              <p className="mt-1 text-[10px] text-slate-500">A origem registra de onde veio o cadastro. Ela não ativa envios nem migra o contato.</p>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Consentimento para mensagens oficiais</label>
+              <select value={formData.consentAction} onChange={(e) => setFormData({ ...formData, consentAction: e.target.value as 'NONE' | 'OPT_IN' | 'OPT_OUT' })} className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <option value="NONE">Não alterar</option>
+                <option value="OPT_IN">Registrar permissão explícita</option>
+                <option value="OPT_OUT">Registrar pedido para parar</option>
+              </select>
+            </div>
+            {formData.consentAction !== 'NONE' && <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Como foi registrado? *</label>
+              <input required value={formData.consentSource} onChange={(e) => setFormData({ ...formData, consentSource: e.target.value })} placeholder="Ex.: cliente autorizou por telefone em 18/12/2026" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              {formData.consentAction === 'OPT_IN' && <p className="mt-1 text-[10px] text-amber-800">Registre apenas uma autorização explícita já recebida. O cadastro/importação não cria consentimento automaticamente.</p>}
+            </div>}
+            {!createModalOpen && selectedCustomer && <div className="sm:col-span-2 text-[11px] text-slate-600">
+              <span className="font-semibold">Canal atual:</span> {selectedCustomer.channel === 'OFFICIAL' ? 'Oficial (número 1)' : 'Manual'} · <span className="font-semibold">Migração:</span> {selectedCustomer.migrationStatus || 'não migrado'}
+              {selectedCustomer.optOutAt ? <span className="ml-2 font-semibold text-rose-700">Opt-out registrado em {new Date(selectedCustomer.optOutAt).toLocaleDateString('pt-BR')}</span> : selectedCustomer.optInAt ? <span className="ml-2 text-emerald-700">Permissão explícita registrada em {new Date(selectedCustomer.optInAt).toLocaleDateString('pt-BR')}</span> : <span className="ml-2 font-semibold text-amber-700">Sem consentimento registrado</span>}
+            </div>}
           </div>
 
           <div>
@@ -910,7 +964,6 @@ export const Customers: React.FC<CustomersProps> = ({ initialDueFilter = 'ALL', 
         maxWidth="2xl"
       >
         <ContactsBackupPanel
-          whatsapps={whatsapps}
           onImportSuccess={fetchCustomers}
           compact
         />

@@ -9,6 +9,9 @@ import statsRoutes from './stats.routes.js';
 import settingsRoutes from './settings.routes.js';
 import financeRoutes from './finance.routes.js';
 import contactCenterRoutes from './contact-center.routes.js';
+import officialRoutes from './official.routes.js';
+import adminMetaRoutes from './admin-meta.routes.js';
+import deviceRoutes from './device.routes.js';
 
 const router = Router();
 
@@ -22,5 +25,8 @@ router.use('/stats', statsRoutes);
 router.use('/settings', settingsRoutes);
 router.use('/finance', financeRoutes);
 router.use('/contact-center', contactCenterRoutes);
+router.use('/official', officialRoutes);
+router.use('/admin/meta', adminMetaRoutes);
+router.use('/devices', deviceRoutes);
 
 export default router;

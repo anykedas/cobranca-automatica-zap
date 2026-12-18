@@ -14,7 +14,7 @@ export const BackupPage: React.FC = () => {
           <div>
             <h3 className="text-base font-bold text-emerald-950">Backup de Contatos (Exportar & Importar)</h3>
             <p className="text-xs text-emerald-800 mt-1 leading-relaxed">
-              Faça o download completo dos seus clientes em <strong>JSON</strong> (cópia fiel para restauração no sistema) ou em planilha <strong>Excel (.CSV)</strong>, e importe novos contatos ou backups salvos com apenas alguns cliques.
+              Exporte todos os contatos em <strong>JSON reimportável</strong> ou planilha <strong>Excel (.CSV)</strong> e importe contatos ou backups salvos. Conversas e pagamentos ficam no backup separado do banco.
             </p>
           </div>
         </div>
@@ -28,9 +28,9 @@ export const BackupPage: React.FC = () => {
           <Database className="w-5 h-5" />
         </div>
         <div>
-          <h3 className="text-sm font-bold text-slate-800">Backup Completo do Servidor (Banco + Configurações)</h3>
+          <h3 className="text-sm font-bold text-slate-800">Backup do banco PostgreSQL</h3>
           <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-            Os dados de clientes, pagamentos e histórico ficam no volume persistente PostgreSQL (<code className="font-mono bg-white px-1 py-0.5 rounded text-[11px] border border-slate-200">pgdata</code>). O backup também inclui o arquivo .env, que contém segredos e deve ser protegido.
+            Clientes, pagamentos e histórico ficam no volume persistente (<code className="font-mono bg-white px-1 py-0.5 rounded text-[11px] border border-slate-200">pgdata</code>). O arquivo guarda o dump do banco e pode conter credenciais Meta cifradas; mantenha-o protegido. Ele não inclui o <code className="font-mono bg-white px-1 py-0.5 rounded text-[11px] border border-slate-200">.env</code>, a chave <code className="font-mono bg-white px-1 py-0.5 rounded text-[11px] border border-slate-200">META_CONFIG_KEY</code>, nem as credenciais Firebase. Guarde esses itens separadamente em armazenamento seguro.
           </p>
         </div>
       </div>
@@ -44,8 +44,8 @@ export const BackupPage: React.FC = () => {
               <Download className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-sm font-bold text-slate-800">1. Gerar Novo Backup Completo</h4>
-              <p className="text-[11px] text-slate-400">Exporta o banco PostgreSQL e configurações em arquivo compactado</p>
+              <h4 className="text-sm font-bold text-slate-800">1. Gerar backup do banco</h4>
+              <p className="text-[11px] text-slate-400">Exporta o PostgreSQL em arquivo compactado</p>
             </div>
           </div>
 
@@ -58,7 +58,7 @@ export const BackupPage: React.FC = () => {
           </div>
 
           <p className="text-[11px] text-slate-500">
-            ✓ O arquivo será salvo na pasta <code className="text-emerald-700 font-mono">./backups/backup_YYYYMMDD_HHMMSS.tar.gz</code> contendo o dump PostgreSQL e uma cópia do arquivo .env.
+            ✓ O arquivo será salvo em <code className="text-emerald-700 font-mono">./backups/backup_YYYYMMDD_HHMMSS.tar.gz</code>. O script mantém até 30 dias no servidor; copie uma versão verificada para fora do VPS.
           </p>
         </div>
 
@@ -70,7 +70,7 @@ export const BackupPage: React.FC = () => {
             </div>
             <div>
               <h4 className="text-sm font-bold text-slate-800">2. Restaurar um Backup</h4>
-              <p className="text-[11px] text-slate-400">Restaura o banco de dados preservando os registros existentes</p>
+              <p className="text-[11px] text-slate-400">Substitui os dados do banco alvo após confirmação</p>
             </div>
           </div>
 
@@ -83,7 +83,7 @@ export const BackupPage: React.FC = () => {
           </div>
 
           <p className="text-[11px] text-slate-500">
-            ✓ O script reinicia backend e frontend após restaurar o banco.
+            ✓ O script pede confirmação e substitui os dados atuais do banco indicado. Confira o alvo e valide um dump restaurado em base isolada antes de usar em produção.
           </p>
         </div>
       </div>

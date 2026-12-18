@@ -38,6 +38,14 @@ export interface Customer {
   whatsappId?: string | null;
   customMessage?: string | null;
   status: CustomerStatus;
+  originNumber?: 'ONE' | 'TWO' | 'UNKNOWN';
+  channel?: 'MANUAL' | 'OFFICIAL';
+  migrationStatus?: string;
+  migratedAt?: string | null;
+  optInAt?: string | null;
+  optInSource?: string | null;
+  optOutAt?: string | null;
+  optOutSource?: string | null;
   notes?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -202,4 +210,6 @@ export interface OverdueCustomer {
   whatsappId: string;
   whatsappName: string;
   whatsappStatus?: string;
+  originNumber?: 'ONE' | 'TWO' | 'UNKNOWN';
+  channel?: 'MANUAL' | 'OFFICIAL';
 }

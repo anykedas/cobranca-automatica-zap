@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Download,
   Upload,
@@ -9,7 +9,6 @@ import {
   RotateCw,
   X
 } from 'lucide-react';
-import { WhatsAppInstance } from '../types/index.js';
 import api from '../services/api.js';
 
 interface ImportResult {
@@ -21,20 +20,25 @@ interface ImportResult {
   errors: Array<{ row: number; name?: string; reason: string }>;
 }
 
+interface ImportPreview {
+  total: number;
+  create: number;
+  skip: number;
+  update: number;
+  conflict: number;
+  invalid: number;
+  rows: Array<{ row: number; id?: string | null; name?: string; action: string; reason?: string | null }>;
+}
+
 interface ContactsBackupPanelProps {
-  whatsapps?: WhatsAppInstance[];
   onImportSuccess?: () => void;
   compact?: boolean;
 }
 
 export const ContactsBackupPanel: React.FC<ContactsBackupPanelProps> = ({
-  whatsapps: propWhatsapps,
   onImportSuccess,
   compact = false
 }) => {
-  const [whatsapps, setWhatsapps] = useState<WhatsAppInstance[]>(propWhatsapps || []);
-  const [exportWhatsappId, setExportWhatsappId] = useState<string>('ALL');
-  const [exportStatus, setExportStatus] = useState<string>('ALL');
   const [isExporting, setIsExporting] = useState<'json' | 'csv' | null>(null);
 
   // Import state
@@ -43,48 +47,17 @@ export const ContactsBackupPanel: React.FC<ContactsBackupPanelProps> = ({
   const [rawContent, setRawContent] = useState<string>('');
   const [detectedFormat, setDetectedFormat] = useState<'json' | 'csv'>('json');
   const [previewCount, setPreviewCount] = useState<number>(0);
-  const [assignMode, setAssignMode] = useState<'preserve' | 'override'>('preserve');
-  const [defaultWhatsappId, setDefaultWhatsappId] = useState<string>('');
   const [duplicateMode, setDuplicateMode] = useState<'skip' | 'update'>('skip');
   const [isImporting, setIsImporting] = useState(false);
+  const [isPreviewing, setIsPreviewing] = useState(false);
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importError, setImportError] = useState<string>('');
-
-  useEffect(() => {
-    if (propWhatsapps && propWhatsapps.length > 0) {
-      setWhatsapps(propWhatsapps);
-      setDefaultWhatsappId((prev) => prev || propWhatsapps[0].id);
-      return;
-    }
-
-    const loadWhatsapps = async () => {
-      try {
-        const res = await api.get<{ instances: WhatsAppInstance[] }>('/whatsapp');
-        const list = res.data.instances || [];
-        setWhatsapps(list);
-        if (list.length > 0) {
-          setDefaultWhatsappId((prev) => prev || list[0].id);
-        }
-      } catch (err) {
-        console.error('Erro ao carregar instâncias de WhatsApp:', err);
-      }
-    };
-    loadWhatsapps();
-  }, [propWhatsapps]);
-
-  const formatWhatsappLabel = (w: WhatsAppInstance) => {
-    const phonePart = w.phone && w.phone !== w.name ? ` (${w.phone})` : '';
-    return `${w.name}${phonePart}`;
-  };
 
   const handleExport = async (format: 'json' | 'csv') => {
     try {
       setIsExporting(format);
-      const params = new URLSearchParams({ format });
-      if (exportWhatsappId !== 'ALL') params.append('whatsappId', exportWhatsappId);
-      if (exportStatus !== 'ALL') params.append('status', exportStatus);
-
-      const response = await api.get(`/customers/export?${params.toString()}`, {
+      const response = await api.get(`/customers/export?format=${format}`, {
         responseType: 'blob'
       });
 
@@ -131,6 +104,7 @@ export const ContactsBackupPanel: React.FC<ContactsBackupPanelProps> = ({
 
     setImportError('');
     setImportResult(null);
+    setImportPreview(null);
 
     try {
       const text = (await file.text()).replace(/^\uFEFF/, '').trim();
@@ -157,11 +131,13 @@ export const ContactsBackupPanel: React.FC<ContactsBackupPanelProps> = ({
       setSelectedFileName(file.name);
       setRawContent(text);
       setPreviewCount(count);
+      setImportPreview(null);
     } catch (err: any) {
       setImportError(err.message || 'Não foi possível ler o arquivo selecionado.');
       setSelectedFileName('');
       setRawContent('');
       setPreviewCount(0);
+      setImportPreview(null);
     }
   };
 
@@ -171,12 +147,37 @@ export const ContactsBackupPanel: React.FC<ContactsBackupPanelProps> = ({
     setPreviewCount(0);
     setImportError('');
     setImportResult(null);
+    setImportPreview(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const handleImport = async () => {
+  const handlePreview = async () => {
     if (!rawContent) {
       setImportError('Selecione um arquivo .JSON ou .CSV primeiro.');
+      return;
+    }
+
+    try {
+      setIsPreviewing(true);
+      setImportError('');
+      setImportPreview(null);
+      setImportResult(null);
+      const response = await api.post<ImportPreview>('/customers/import/preview', {
+        rawContent,
+        format: detectedFormat,
+        duplicateMode
+      });
+      setImportPreview(response.data);
+    } catch (error: any) {
+      setImportError(error.response?.data?.error || 'Não foi possível conferir o arquivo.');
+    } finally {
+      setIsPreviewing(false);
+    }
+  };
+
+  const handleImport = async () => {
+    if (!rawContent || !importPreview) {
+      setImportError('Confira o arquivo antes de importar.');
       return;
     }
 
@@ -188,8 +189,6 @@ export const ContactsBackupPanel: React.FC<ContactsBackupPanelProps> = ({
       const res = await api.post('/customers/import', {
         rawContent,
         format: detectedFormat,
-        defaultWhatsappId: defaultWhatsappId || undefined,
-        assignMode,
         duplicateMode
       });
 
@@ -214,50 +213,15 @@ export const ContactsBackupPanel: React.FC<ContactsBackupPanelProps> = ({
             <div>
               <h4 className="text-sm font-bold text-slate-800">Exportar Backup de Contatos</h4>
               <p className="text-[11px] text-slate-400">
-                Baixe todos os clientes e configurações em JSON ou planilha Excel (CSV)
+                Exporte todos os contatos de uma vez em JSON reimportável ou planilha Excel (CSV)
               </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Filtrar por WhatsApp
-              </label>
-              <select
-                value={exportWhatsappId}
-                onChange={(e) => setExportWhatsappId(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                <option value="ALL">Todos os WhatsApps</option>
-                {whatsapps.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {formatWhatsappLabel(w)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Status dos Contatos
-              </label>
-              <select
-                value={exportStatus}
-                onChange={(e) => setExportStatus(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                <option value="ALL">Ativos e Inativos</option>
-                <option value="ACTIVE">Apenas Ativos</option>
-                <option value="INACTIVE">Apenas Inativos</option>
-              </select>
             </div>
           </div>
 
           <div className="p-3 bg-slate-50 border border-slate-200/70 rounded-xl text-[11px] text-slate-600 space-y-1">
             <p className="font-semibold text-slate-700">Qual formato escolher?</p>
             <p>
-              • <strong>Backup JSON:</strong> Ideal para segurança e restauração completa (preserva vínculo exato do WhatsApp e mensagens).
+              • <strong>Backup JSON:</strong> Preserva os dados dos contatos e a origem dos números para reimportação. Não inclui conversas, pagamentos nem credenciais.
             </p>
             <p>
               • <strong>Planilha CSV:</strong> Abre direto no Excel / Google Planilhas com acentuação perfeita para editar ou conferir.
@@ -364,42 +328,8 @@ export const ContactsBackupPanel: React.FC<ContactsBackupPanelProps> = ({
             )}
           </div>
 
-          {/* Opções de Importação */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Vínculo de WhatsApp
-              </label>
-              <select
-                value={assignMode}
-                onChange={(e) => setAssignMode(e.target.value as 'preserve' | 'override')}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                <option value="preserve">Manter do arquivo (ou usar padrão)</option>
-                <option value="override">Vincular todos ao WhatsApp abaixo</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {assignMode === 'override' ? 'WhatsApp de Destino *' : 'WhatsApp Padrão (Fallback)'}
-              </label>
-              <select
-                value={defaultWhatsappId}
-                onChange={(e) => setDefaultWhatsappId(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                {whatsapps.length === 0 ? (
-                  <option value="">Nenhum WhatsApp cadastrado</option>
-                ) : (
-                  whatsapps.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {formatWhatsappLabel(w)}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
+          <div className="rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-3 text-[11px] leading-relaxed text-blue-900">
+            A origem número 1 / número 2 é preservada. O vínculo manual do WhatsApp só é restaurado quando o arquivo corresponde a uma instância já cadastrada; sem correspondência, o contato é importado sem vínculo. A importação nunca ativa consentimento ou envio oficial.
           </div>
 
           <div>
@@ -408,13 +338,32 @@ export const ContactsBackupPanel: React.FC<ContactsBackupPanelProps> = ({
             </label>
             <select
               value={duplicateMode}
-              onChange={(e) => setDuplicateMode(e.target.value as 'skip' | 'update')}
+              onChange={(e) => {
+                setDuplicateMode(e.target.value as 'skip' | 'update');
+                setImportPreview(null);
+                setImportResult(null);
+              }}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
               <option value="skip">Ignorar duplicados (Manter cadastro atual)</option>
               <option value="update">Atualizar dados do cliente existente</option>
             </select>
           </div>
+
+          {importPreview && (
+            <div className="p-3.5 bg-sky-50 border border-sky-200 rounded-xl text-xs text-sky-950 space-y-2">
+              <strong>Prévia sem gravação: {importPreview.total} contatos</strong>
+              <p>{importPreview.create} novos · {importPreview.update} atualizáveis · {importPreview.skip} ignorados · {importPreview.conflict} conflitos · {importPreview.invalid} inválidos</p>
+              {(importPreview.conflict + importPreview.invalid > 0) && (
+                <div className="max-h-28 overflow-y-auto bg-white/90 p-2 rounded-lg border border-sky-200 text-[11px] space-y-0.5">
+                  {importPreview.rows.filter((row) => row.reason).slice(0, 100).map((row) => (
+                    <p key={`${row.row}-${row.id || row.name || ''}`}>Linha {row.row} {row.name ? `(${row.name})` : ''}: {row.reason}</p>
+                  ))}
+                </div>
+              )}
+              <p className="text-[11px]">A importação repete as validações no servidor antes de gravar cada contato.</p>
+            </div>
+          )}
 
           {importError && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-xs text-rose-800">
@@ -460,15 +409,26 @@ export const ContactsBackupPanel: React.FC<ContactsBackupPanelProps> = ({
           )}
         </div>
 
-        <button
-          type="button"
-          disabled={!rawContent || isImporting || whatsapps.length === 0}
-          onClick={handleImport}
-          className="w-full px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-        >
-          {isImporting ? <RotateCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-          <span>{isImporting ? 'Importando contatos...' : 'Importar Contatos Agora'}</span>
-        </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            disabled={!rawContent || isPreviewing || isImporting}
+            onClick={handlePreview}
+            className="w-full px-4 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            {isPreviewing ? <RotateCw className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
+            <span>{isPreviewing ? 'Conferindo arquivo...' : 'Conferir importação'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={!rawContent || !importPreview || isPreviewing || isImporting}
+            onClick={handleImport}
+            className="w-full px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            {isImporting ? <RotateCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+            <span>{isImporting ? 'Importando contatos...' : 'Importar Contatos Agora'}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

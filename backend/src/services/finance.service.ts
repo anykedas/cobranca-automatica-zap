@@ -295,7 +295,9 @@ export class FinanceService {
         daysOverdue,
         whatsappId: c.whatsappId,
         whatsappName: c.whatsapp?.name || 'Desconhecido',
-        whatsappStatus: c.whatsapp?.status
+        whatsappStatus: c.whatsapp?.status,
+        originNumber: c.originNumber,
+        channel: c.channel
       };
     });
   }
