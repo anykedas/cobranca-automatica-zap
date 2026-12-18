@@ -29,7 +29,7 @@ case "$1" in
       exit 0
     fi
     case "$*" in
-      *".State.Running"*) printf 'false\n' ;;
+      *".State.Running"*) printf '%s\n' "${MOCK_BACKEND_RUNNING:-false}" ;;
       *".Destination"*)
         if [[ "${MOCK_NO_MEDIA_VOLUME:-0}" == "1" ]]; then
           printf '\n'
@@ -52,16 +52,19 @@ esac
 MOCK_DOCKER
 chmod +x "$TEMP_DIR/bin/docker"
 
-BACKUP_ENV_FILE="$TEMP_DIR/.env" \
-BACKUP_DIR="$TEMP_DIR/valid-backups" \
-TEST_MEDIA_ARCHIVE="$TEMP_DIR/media-fixture.tar.gz" \
-PATH="$TEMP_DIR/bin:$PATH" \
-  bash "$SCRIPT_DIR/backup.sh"
+for BACKEND_RUNNING in true false; do
+  BACKUP_ENV_FILE="$TEMP_DIR/.env" \
+  BACKUP_DIR="$TEMP_DIR/valid-backups-$BACKEND_RUNNING" \
+  MOCK_BACKEND_RUNNING="$BACKEND_RUNNING" \
+  TEST_MEDIA_ARCHIVE="$TEMP_DIR/media-fixture.tar.gz" \
+  PATH="$TEMP_DIR/bin:$PATH" \
+    bash "$SCRIPT_DIR/backup.sh"
 
-ARCHIVE="$(find "$TEMP_DIR/valid-backups" -maxdepth 1 -name 'backup_*.tar.gz' -print -quit)"
-[[ -n "$ARCHIVE" ]]
-[[ "$(tar -tzf "$ARCHIVE" | sort)" == $'database.dump\nmedia.tar.gz' ]]
-tar -xOf "$ARCHIVE" media.tar.gz | tar -tzf - | grep -q 'proof.txt'
+  ARCHIVE="$(find "$TEMP_DIR/valid-backups-$BACKEND_RUNNING" -maxdepth 1 -name 'backup_*.tar.gz' -print -quit)"
+  [[ -n "$ARCHIVE" ]]
+  [[ "$(tar -tzf "$ARCHIVE" | sort)" == $'database.dump\nmedia.tar.gz' ]]
+  tar -xOf "$ARCHIVE" media.tar.gz | tar -tzf - | grep -q 'proof.txt'
+done
 
 if MOCK_NO_MEDIA_VOLUME=1 \
   BACKUP_ENV_FILE="$TEMP_DIR/.env" \
