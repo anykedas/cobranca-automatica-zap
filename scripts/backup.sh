@@ -28,7 +28,13 @@ docker exec cobranca_postgres pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc > "${TEMP_
 test -s "${TEMP_DIR}/database.dump"
 
 echo "[2/3] Arquivando a mídia persistida do backend..."
-docker exec --user 0 cobranca_backend tar -czf - -C /data/media . > "${TEMP_DIR}/media.tar.gz"
+if docker exec cobranca_backend test -d /data/media; then
+  docker exec --user 0 cobranca_backend tar -czf - -C /data/media . > "${TEMP_DIR}/media.tar.gz"
+else
+  # Instalações anteriores ao volume de mídia podem não ter criado o diretório.
+  # Um tar.gz vazio preserva o mesmo formato de backup sem esconder erro de banco.
+  tar -czf "${TEMP_DIR}/media.tar.gz" --files-from=/dev/null
+fi
 test -s "${TEMP_DIR}/media.tar.gz"
 
 echo "[3/3] Compactando banco e mídia, sem incluir credenciais..."
