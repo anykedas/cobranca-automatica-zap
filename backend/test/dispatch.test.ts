@@ -34,6 +34,37 @@ test('normaliza telefone só para envio e bloqueia formatos incertos', () => {
   assert.equal(normalizeDispatchPhone('551199999123456'), null);
 });
 
+test('scheduler usa simulação segura quando ainda não existe MetaConfig', async (t) => {
+  if (process.env.RUN_DISPATCH_INTEGRATION !== 'true') {
+    t.skip('Defina RUN_DISPATCH_INTEGRATION=true e use a base descartável dispatch_test.');
+    return;
+  }
+  const account = await prisma.whatsAppAccount.create({ data: { scope: 'ONE', alias: 'Fixture default mode' } });
+  const customer = await prisma.customer.create({ data: {
+    name: 'Default mode fixture', phone: '5511999000088', normalizedPhone: '5511999000088',
+    dueDate: new Date('2027-01-01T12:00:00.000Z'), recurrence: 'MENSAL', amount: new Prisma.Decimal('100.00'),
+    status: 'ACTIVE', channel: 'OFFICIAL', originNumber: 'ONE', optInAt: new Date('2026-01-01T12:00:00.000Z'), optInSource: 'fixture'
+  } });
+  t.after(async () => {
+    await prisma.billingSimulation.deleteMany({ where: { customerId: customer.id } });
+    await prisma.billingDispatch.deleteMany({ where: { customerId: customer.id } });
+    await prisma.customer.delete({ where: { id: customer.id } });
+    await prisma.whatsAppAccount.delete({ where: { id: account.id } });
+    await prisma.$disconnect();
+  });
+
+  assert.equal(await prisma.metaConfig.count({ where: { accountId: account.id } }), 0);
+  const result = await runBillingScheduler(new Date('2026-12-31T12:00:00.000Z'));
+  assert.equal(result.mode, SchedulerMode.SIMULATION);
+  assert.equal(result.candidates, 1);
+  assert.equal(result.queued, 0);
+  assert.equal(result.skipped, false);
+  const simulation = await prisma.billingSimulation.findFirst({ where: { runId: result.runId!, customerId: customer.id } });
+  assert.equal(simulation?.eligible, false);
+  assert.equal(simulation?.reason, 'TEMPLATE_NOT_CONFIGURED');
+  assert.equal(await prisma.billingDispatch.count({ where: { customerId: customer.id } }), 0);
+});
+
 test('scheduler cria apenas simulações e registra razões de exclusão', async (t) => {
   if (process.env.RUN_DISPATCH_INTEGRATION !== 'true') {
     t.skip('Defina RUN_DISPATCH_INTEGRATION=true e use a base descartável dispatch_test.');

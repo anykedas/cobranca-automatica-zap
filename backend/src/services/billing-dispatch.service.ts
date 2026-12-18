@@ -162,7 +162,7 @@ export async function runBillingScheduler(now = new Date(), db: PrismaClient = p
 
     const account = await tx.whatsAppAccount.findUnique({ where: { scope: 'ONE' } });
     const meta = account ? await tx.metaConfig.findUnique({ where: { accountId: account.id } }) : null;
-    const mode = meta?.mode ?? 'OFF';
+    const mode = meta?.mode ?? 'SIMULATION';
     if (mode === 'OFF' || !account) return { mode, runId: null, candidates: 0, queued: 0, skipped: true };
 
     const [tomorrow, yesterday] = [shiftBusinessDate(today, 1), shiftBusinessDate(today, -1)];
