@@ -15,11 +15,26 @@ const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000,http://1
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+const metaGraphVersion = process.env.META_GRAPH_VERSION || 'v26.0';
+if (!/^v\d+\.\d+$/.test(metaGraphVersion)) {
+  throw new Error('META_GRAPH_VERSION inválida. Use o formato vNN.N.');
+}
+const metaTransport = process.env.META_TRANSPORT || (nodeEnv === 'production' ? 'live' : 'mock');
+if (metaTransport !== 'mock' && metaTransport !== 'live') {
+  throw new Error('META_TRANSPORT deve ser mock ou live.');
+}
+
 export const config = {
   port: Number.parseInt(process.env.PORT || '4000', 10),
   jwtSecret: jwtSecret || 'development-only-secret-change-before-deployment',
   nodeEnv,
-  corsOrigins
+  corsOrigins,
+  metaGraphVersion,
+  metaTransport,
+  metaConfigKey: process.env.META_CONFIG_KEY || '',
+  metaConfigKeyVersion: Number.parseInt(process.env.META_CONFIG_KEY_VERSION || '1', 10),
+  metaConfigKeyPrevious: process.env.META_CONFIG_KEY_PREVIOUS || '',
+  metaConfigKeyPreviousVersion: Number.parseInt(process.env.META_CONFIG_KEY_PREVIOUS_VERSION || '0', 10)
 };
 
 export const prisma = new PrismaClient();

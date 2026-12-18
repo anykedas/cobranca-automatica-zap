@@ -560,6 +560,7 @@ model MetaConfig {
   mode              SchedulerMode @default(SIMULATION)
   templates         Json
   testedVersion     Int?
+  testedTransport   String?
   testedAt          DateTime?
   webhookVerifiedAt DateTime?
   updatedBy         String?
