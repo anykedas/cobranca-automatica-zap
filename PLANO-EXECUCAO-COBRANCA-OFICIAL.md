@@ -401,7 +401,7 @@ Primeiro verificar novamente a política oficial e a elegibilidade do caso de co
 
 ## 6. Checklist de aceite (todos, ou pendência externa registrada)
 
-- [ ] Tree limpa, branch mergeada e CI verde no GitHub. Workflow/YAML local não substitui check-run remoto.
+- [x] Tree limpa na branch principal, documentação mergeada por PR #8 (`e5a454e`) e CI remoto aprovado; quatro jobs de validação passaram e a publicação foi pulada por ser documentação.
 - [x] Migrations aplicadas nas bases locais descartáveis e no VPS; backup PostgreSQL+mídia pré e pós-deploy validado; backend/frontend do SHA `b0b82ef`, healthchecks HTTP, login ADMIN e consultas autenticadas verificados. Evidência completa em `STATUS-EXECUCAO.md`.
 - [x] Rollback de aplicação documentado e limitado a imagens imutáveis; migrations e dados permanecem aditivos. Não foi feito rollback em produção apenas para ensaio; recuperação de dados requer restauração isolada antes de troca.
 - [x] Webhook valida assinatura, é idempotente e registra; integração HTTP passou em base descartável.
