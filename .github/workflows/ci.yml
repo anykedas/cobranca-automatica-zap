@@ -35,6 +35,7 @@ jobs:
         run: |
           for script in ../scripts/*.sh; do bash -n "$script"; done
           bash ../scripts/test-ensure-meta-key.sh
+          bash ../scripts/test-backup-stopped-backend.sh
       - name: Build production backend
         run: npm run build
       - name: Audit production dependencies
