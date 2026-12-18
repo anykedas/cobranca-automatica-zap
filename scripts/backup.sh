@@ -7,13 +7,14 @@ umask 077
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
 
-if [ -f .env ]; then
+ENV_FILE="${BACKUP_ENV_FILE:-${PROJECT_DIR}/.env}"
+if [ -f "$ENV_FILE" ]; then
   set -a
-  source .env
+  source "$ENV_FILE"
   set +a
 fi
 
-BACKUP_DIR="${PROJECT_DIR}/backups"
+BACKUP_DIR="${BACKUP_DIR:-${PROJECT_DIR}/backups}"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 mkdir -p "$BACKUP_DIR"
 TEMP_DIR=$(mktemp -d "${BACKUP_DIR}/.backup_${TIMESTAMP}.XXXXXX")
@@ -28,12 +29,43 @@ docker exec cobranca_postgres pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc > "${TEMP_
 test -s "${TEMP_DIR}/database.dump"
 
 echo "[2/3] Arquivando a mídia persistida do backend..."
-if docker exec cobranca_backend test -d /data/media; then
-  docker exec --user 0 cobranca_backend tar -czf - -C /data/media . > "${TEMP_DIR}/media.tar.gz"
+if ! docker inspect cobranca_backend >/dev/null 2>&1; then
+  echo "Container backend ausente; não é possível confirmar a origem da mídia. Backup interrompido."
+  exit 1
+fi
+
+BACKEND_RUNNING=$(docker inspect --format '{{.State.Running}}' cobranca_backend)
+if [ "$BACKEND_RUNNING" = "true" ]; then
+  set +e
+  docker exec cobranca_backend test -d /data/media >/dev/null 2>&1
+  MEDIA_DIR_STATUS=$?
+  set -e
+  case "$MEDIA_DIR_STATUS" in
+    0)
+      docker exec --user 0 cobranca_backend tar -czf - -C /data/media . > "${TEMP_DIR}/media.tar.gz"
+      ;;
+    1)
+      # Instalações antigas em que o backend está acessível, mas o diretório
+      # ainda não existe, podem armazenar um arquivo de mídia vazio válido.
+      tar -czf "${TEMP_DIR}/media.tar.gz" --files-from=/dev/null
+      ;;
+    *)
+      echo "Não foi possível verificar /data/media no backend. Backup interrompido."
+      exit 1
+      ;;
+  esac
 else
-  # Instalações anteriores ao volume de mídia podem não ter criado o diretório.
-  # Um tar.gz vazio preserva o mesmo formato de backup sem esconder erro de banco.
-  tar -czf "${TEMP_DIR}/media.tar.gz" --files-from=/dev/null
+  MEDIA_VOLUME=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data/media"}}{{.Name}}{{end}}{{end}}' cobranca_backend)
+  if [ -z "$MEDIA_VOLUME" ] || ! docker volume inspect "$MEDIA_VOLUME" >/dev/null 2>&1; then
+    echo "Backend parado e volume de mídia indisponível; backup interrompido sem criar arquivo vazio."
+    exit 1
+  fi
+  # O helper só monta a mídia, somente leitura e sem rede/credenciais. Assim o
+  # backup continua seguro se o backend estiver parado durante uma recuperação.
+  docker run --rm --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges:true \
+    --volume "${MEDIA_VOLUME}:/data/media:ro" \
+    --entrypoint tar postgres:16-alpine -czf - -C /data/media . > "${TEMP_DIR}/media.tar.gz"
 fi
 test -s "${TEMP_DIR}/media.tar.gz"
 
