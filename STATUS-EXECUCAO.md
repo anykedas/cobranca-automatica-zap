@@ -16,7 +16,7 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 | 5 | Aprovado | API móvel e integrações locais; commits de código `c65fc66` e `85f0f94`; teste API 1/1 no banco descartável |
 | 6 | Aprovado | Painel Meta, caixa oficial, origens/consentimento e backup JSON/CSV; commit `efbe56a`; build web e inspeção visual local |
 | 7 | Pendente externo | App e guia commit `923face`; lint/typecheck/Expo config/Doctor verdes; falta projeto EAS vinculado, sessão e assinatura para APK, Firebase e aparelho para alerta físico |
-| 8 | Pendente | E2E, testes e CI |
+| 8 | Aprovado local / CI externa pendente | Integrações locais, migrations, builds e audits passaram; workflow commit `9eaf812`; não foi possível executar Actions oficiais sem autenticação/push GitHub |
 | 9 | Pendente | GitHub, imagem, backup, deploy e rollback |
 | 10 | Pendente | Elegibilidade Meta, ativação e piloto |
 | 11 | Pendente | Guias, checklist e fechamento |
@@ -93,6 +93,15 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 - Verificações locais finais: `npm run lint` passou; `npm run typecheck` passou; `npx expo config --type public` passou; `npx expo-doctor` passou 20/20; `npm audit` encontrou zero vulnerabilidades. O par React/React DOM foi alinhado pelo `npx expo install` para resolver ERESOLVE; ESLint foi configurado pelo `expo lint`.
 - **APK não produzido e etapa ainda pendente.** `npx eas-cli@latest whoami` respondeu `Not logged in`; o `app.json` não tem `extra.eas.projectId`; este computador não possui Java, Android SDK, ADB nem Android Studio. Também não há credenciais Firebase. A tentativa anterior de usar EAS CLI confirmou ausência de sessão. Portanto não existe artefato, SHA, instalação em aparelho, teste com app encerrado nem atualização assinada. Comandos e bloqueios estão registrados no guia; não substituí artefato por Expo Go/AAB.
 - Nenhum segredo Firebase foi adicionado ao commit; `FIREBASE-SETUP.md` permanece fora do staging por conter informação local de configuração. Nenhuma notificação externa foi enviada.
+
+## Etapa 8 · 18/12/2026
+
+- CI commit `9eaf812` (`ci: validar integracoes e publicar imagens por SHA`): backend unit tests/build/audit; frontend build/audit; PostgreSQL 16, `prisma generate`, quatro bancos de integração, migrations e diff Prisma; integrações HTTP da API, auth, dispatch e webhook/push; Android `npm ci`, lint, typecheck, Expo config/Doctor e audit. Job opcional de publicação exige os quatro jobs concluídos e só publica em `main` imagens backend/frontend `linux/amd64` com SHA completo. `.gitattributes` fixa LF em scripts e YAML.
+- `npm test` local: 16 passou, 6 pulou por exigirem flags/bancos de integração próprios. Com PostgreSQL descartável `cobranca-official-migration-test-20261218` e bancos `api_test`, `auth_test`, `dispatch_test`, `webhook_test`: resultados 1/1, 1/1, 5/5 e 3/3, respectivamente. `migrate diff --exit-code` nos quatro bancos: `No difference detected`.
+- `npm run build` backend passou; `npm run build` frontend passou com 1627 módulos; `npm audit` backend/frontend/app encontrou zero vulnerabilidades. Após `npm ci` limpo do app: lint, typecheck, Expo config, Doctor 20/20 e audit passaram.
+- Git Bash validou sintaxe (`bash -n`) de install/update/prepare-migrations/rollback. Parser YAML validou CI e Compose base/release. `docker compose config --quiet` passou para desenvolvimento e overlay release. `docker build` local construiu imagens backend e frontend fora do VPS; não houve push nem execução de containers dessas imagens em produção.
+- Os testes usam bancos e clientes falsos locais; não chamaram Meta ou FCM reais. Não existe suíte de componentes mobile nem aparelho/emulador configurado. A inspeção visual web foi feita na etapa 6; integração nativa e alerta com processo encerrado continuam pendentes do APK/FCM.
+- Limite da evidência: `gh auth status` confirmou que não há sessão GitHub; portanto o workflow foi apenas parseado localmente, sem check-run oficial, merge, imagem GHCR ou atestado de publicação. A etapa está aprovada localmente, não significa CI remota verde.
 
 ## Dependências externas e riscos observados
 
