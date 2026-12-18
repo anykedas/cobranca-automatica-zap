@@ -60,9 +60,10 @@ else
     echo "Backend parado e volume de mídia indisponível; backup interrompido sem criar arquivo vazio."
     exit 1
   fi
-  # O helper só monta a mídia, somente leitura e sem rede/credenciais. Assim o
-  # backup continua seguro se o backend estiver parado durante uma recuperação.
+  # UID 1000 corresponde ao usuário node, dono do volume em modo 0700. O helper
+  # só monta a mídia, somente leitura e sem rede/credenciais/capabilities.
   docker run --rm --network none --read-only --cap-drop ALL \
+    --user 1000:1000 \
     --security-opt no-new-privileges:true \
     --volume "${MEDIA_VOLUME}:/data/media:ro" \
     --entrypoint tar postgres:16-alpine -czf - -C /data/media . > "${TEMP_DIR}/media.tar.gz"

@@ -44,7 +44,7 @@ case "$1" in
     [[ "$2" == "inspect" && "$3" == "test_media_volume" && "${MOCK_NO_MEDIA_VOLUME:-0}" != "1" ]] || exit 93
     ;;
   run)
-    [[ "${MOCK_NO_MEDIA_VOLUME:-0}" != "1" && "$*" == *"test_media_volume:/data/media:ro"* ]] || exit 94
+    [[ "${MOCK_NO_MEDIA_VOLUME:-0}" != "1" && "$*" == *"test_media_volume:/data/media:ro"* && "$*" == *"--user 1000:1000"* ]] || exit 94
     cat "$TEST_MEDIA_ARCHIVE"
     ;;
   *) exit 95 ;;
