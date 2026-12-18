@@ -14,7 +14,7 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 | 3 | Aprovado | Webhook e mídia commit `b385575`; 15/15 testes integrados, migrações vazia/legada sem drift |
 | 4 | Aprovado | Scheduler e outbox commit `9763a89`; cenários de simulação e worker injetado passaram |
 | 5 | Aprovado | API móvel e integrações locais; commits de código `c65fc66` e `85f0f94`; teste API 1/1 no banco descartável |
-| 6 | Pendente | Configuração Meta, painel, conversas e exportação/importação |
+| 6 | Aprovado | Painel Meta, caixa oficial, origens/consentimento e backup JSON/CSV; commit `efbe56a`; build web e inspeção visual local |
 | 7 | Pendente | APK assinado, alertas e instalação |
 | 8 | Pendente | E2E, testes e CI |
 | 9 | Pendente | GitHub, imagem, backup, deploy e rollback |
@@ -75,6 +75,15 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 - Um primeiro teste da API apontou import ausente de `Prisma` no próprio arquivo de teste; foi corrigido e repetido com sucesso. O primeiro disparo de integração foi separado por bancos para evitar que fixtures se cruzem. Sem alteração/deploy em produção, sem envio real.
 - Commit principal `c65fc66`; correção de consistência de origem/canal, dados de origem no financeiro e ator legível na auditoria em `85f0f94`. `npx tsc --noEmit` passou após a correção e o teste HTTP da API passou 1/1 na repetição final, com autenticação, perfil sem permissão administrativa, configuração cifrada/máscara, preview/restore idempotente, export JSON/CSV, bloqueio de TWO e UNKNOWN, janela 24h de texto/mídia, resposta humana, migração e auditoria.
 - A repetição do teste precisou remover dois contatos de visualização da base descartável `api_test`; nenhum dado real foi usado. Uma tentativa de `npm run build` após o follow-up foi impedida pelo Windows (`EPERM` ao substituir `query_engine-windows.dll.node` enquanto o backend de desenvolvimento estava em execução); o typecheck passou. Vou repetir o build depois de encerrar os servidores locais.
+
+## Etapa 6 · 18/12/2026
+
+- Implementadas `frontend/src/pages/MetaIntegration.tsx`, `OfficialInbox.tsx` e `Dispatches.tsx`, rotas na aplicação atual e navegação que oculta as telas administrativas de usuários não ADMIN. A tela Meta expõe campos visuais para access token, App Secret, Phone Number ID, WABA ID, templates/idioma, modos OFF/SIMULATION/ACTIVE, status em português, botão de conexão sem mensagem, URL copiável e token de webhook exibido uma vez. Os segredos permanecem em inputs vazios após salvar e a API devolve somente máscara. A tela exige salvar mudanças antes de testar os dados persistidos.
+- A caixa oficial lista conversas do número 1, mostra origem correta (inclusive UNKNOWN), janela de 24h, não lidas e pendentes; as respostas são sempre iniciadas por pessoa. Respostas humanas aceitam texto, modelo aprovado ou anexo permitido de até 8 MiB dentro da janela. A migração individual do número 2 é ação explícita, com status aguardando confirmação; contatos TWO continuam manuais. A API recebeu filtro `pending=true`, documentado e integrado no teste.
+- Cadastro de clientes agora mostra e edita origem, canal, consentimento e opt-out; links oficiais das telas Clientes/Financeiro/Central abrem a caixa interna, enquanto número 2 segue ação manual. Backup exporta todos os contatos, sem filtros, com botões JSON reimportável e CSV/Excel. Corrigida a descrição que prometia mensagens no backup de contatos; a tela agora explica que conversas/pagamentos estão no dump separado do banco. Importação não exige instância WhatsApp, preserva origem, informa que nunca concede opt-in e exige prévia do servidor antes de gravar.
+- `npm run build` do frontend passou (1627 módulos); `npm audit --audit-level=high` encontrou zero vulnerabilidades e `git diff --check` passou. API integrada no PostgreSQL descartável passou 1/1, incluindo filtros não lidas/pendentes e transição de estado após resposta. Nenhuma chamada real à Meta/FCM.
+- Inspeção visual no Chrome local `http://127.0.0.1:3000` usou somente fixtures fictícias `Contato Demonstração 1/2` e `visual-admin@example.invalid`: Dashboard, Integração Meta, Envios Meta, Clientes e modal de backup foram conferidos, incluindo etiquetas do número 2 como backup manual e estado sem consentimento. Capturas foram exibidas na sessão; não há arquivo de screenshot no repositório. Nenhuma credencial real foi inserida.
+- Commit de código `efbe56a`. Nenhuma alteração na produção ou envio real.
 
 ## Dependências externas e riscos observados
 
