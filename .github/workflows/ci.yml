@@ -99,12 +99,25 @@ jobs:
         env:
           PGPASSWORD: LocalOnlyTestPassword123!
         run: |
-          for db in api_test auth_test dispatch_test webhook_test rotation_test; do
+          for db in api_test auth_test dispatch_test webhook_test rotation_test seed_test; do
             createdb --host 127.0.0.1 --username cobranca_test "$db"
             export DATABASE_URL="postgresql://cobranca_test:LocalOnlyTestPassword123!@127.0.0.1:5432/${db}?schema=public"
             npx prisma migrate deploy
             npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
           done
+      - name: Preserve credentials of an existing administrator during seed
+        env:
+          DATABASE_URL: postgresql://cobranca_test:LocalOnlyTestPassword123!@127.0.0.1:5432/seed_test?schema=public
+          PGPASSWORD: LocalOnlyTestPassword123!
+          ADMIN_EMAIL: seed-admin@example.invalid
+          ADMIN_PASSWORD: SeedAdminPasswordForTest123456789
+        run: |
+          npm run prisma:seed
+          before_hash=$(psql --host 127.0.0.1 --username cobranca_test --dbname seed_test --tuples-only --no-align --command "SELECT password FROM users WHERE email = 'seed-admin@example.invalid'")
+          test -n "$before_hash"
+          ADMIN_PASSWORD=short npm run prisma:seed
+          after_hash=$(psql --host 127.0.0.1 --username cobranca_test --dbname seed_test --tuples-only --no-align --command "SELECT password FROM users WHERE email = 'seed-admin@example.invalid'")
+          test "$before_hash" = "$after_hash"
       - name: Run backend unit tests
         run: npm test
       - name: Run API integration
