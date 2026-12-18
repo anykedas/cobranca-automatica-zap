@@ -1,0 +1,404 @@
+# PLANO DE EXECUÇÃO AUTÔNOMA — Cobrança oficial Meta + app Android
+
+> Este arquivo é a ordem de serviço completa. Quem executa (Codex/Luna) lê
+> este plano inteiro antes de começar e executa **todas as etapas em
+> sequência, sem pedir confirmação ao Rosano**. As decisões já estão tomadas
+> neste documento. Ao final de cada etapa, registrar evidência em
+> `STATUS-EXECUCAO.md` (criar na raiz do projeto) e fazer commit.
+
+## 1. Missão
+
+Evoluir o sistema atual de cobrança para:
+
+1. **Cobrança automática pela API oficial da Meta** (WhatsApp Business
+   Platform / Cloud API), **somente no número 1** (o de mais clientes,
+   único com chip físico para receber SMS). O segundo número (~80
+   contatos) perdeu o chip, vive só no aparelho e **não migra**: continua
+   manual no celular, como hoje. Não tentar registrar esse número.
+2. Cada cliente recebe **no máximo 2 mensagens automáticas por ciclo**:
+   **1 dia antes do vencimento** e **1 dia depois do vencimento** (se não
+   constar pagamento do ciclo). Nada além disso. Sem marketing.
+3. Se o cliente responder, a automação **não responde de volta**. Ela só
+   registra a conversa e dispara o alerta. Quem responde é a pessoa, pelo
+   aplicativo, e a resposta sai pelo número oficial da conversa.
+4. **Aplicativo Android** (APK final, **sem Android Studio**) externo —
+   funciona em qualquer celular/internet — monitorando o número oficial:
+   alerta forte de resposta, conversa e resposta pelo app, relatório,
+   próximos vencimentos e iniciar conversa pela lista de contatos.
+5. **Contatos dos dois números no sistema/app**: todos os clientes (número
+   1 e número 2) cadastrados com a origem marcada. O número 2 fica como
+   backup/manual, mas o app enxerga os contatos dele e o **número 1 pode
+   conversar com os clientes do número 2** para migrá-los aos poucos para
+   o número oficial (ação "migrar cliente" com template de apresentação/
+   aviso de novo número de cobrança; depois de migrado, o cliente entra
+   no automático D-1/D+1 pelo número 1).
+6. **Backup de contatos no app e no painel (requisito importante)**:
+   exportar todos os contatos de uma vez em **JSON** (backup completo,
+   reimportável) e em **Excel/CSV** (para abrir e conferir), com nome,
+   telefone, valor, vencimento, origem (número 1/2), status e observações.
+   Importação do JSON de volta com conferência de duplicados. Arquivo
+   gerado sob demanda, compartilhável/salvável pelo Android.
+7. Fluxo de entrega: **configurar e testar local → GitHub → atualizar o
+   VPS** de produção, com backup e rollback.
+
+## 2. Contexto de referência (2026-12-18 — conferir, não presumir além disto)
+
+- Projeto local: `C:\projetos\cobranca-whatsapp` (projeto "cobranca-zap" no
+  Codex). Stack: React 18 + TypeScript + Vite + Tailwind (frontend),
+  Node 22 + Express + Prisma + PostgreSQL 16 (backend), Docker Compose,
+  Nginx, PWA. Hoje o envio é manual via link `wa.me`.
+- GitHub: `github.com/anykedas/cobranca-automatica-zap`, branch `main`.
+  Na verificação havia ~30 arquivos modificados não commitados — a Etapa 0
+  resolve isso antes de qualquer código novo.
+- Produção: VPS Oracle **fraco** (2 vCPU, ~1 GB RAM, disco 45 GB) em
+  `~/cobranca-automatica-zap`, acesso SSH `ubuntu@147.15.81.42` com a chave
+  `C:\VPS\id_rsa` deste PC. Containers `cobranca_frontend` (80/3080),
+  Caddy HTTPS 443, `cobranca_backend`, `cobranca_postgres` (saudável).
+  Banco com 122 clientes, 109 pagamentos, 2 instâncias de WhatsApp.
+  A cobrança usa só ~44 MB de RAM: **o desenho novo continua leve**.
+- Tabelas atuais relevantes: `customers` (name, phone, amount, dueDate,
+  recurrence, status, whatsappId), `payments`, `settings`,
+  `whatsapp_instances`, `message_histories`, `billing_logs`,
+  `contact_progress`, `users`, `supplier_expenses`.
+- Consultar [preços oficiais](https://business.whatsapp.com/products/platform-pricing) na ativação. Sem assinatura. Estimar entregas tarifáveis por mercado e categoria × tarifa vigente. Mensagens de serviço e utilidade na janela gratuita aplicável não entram na conta. Sem franquia presumida.
+- No mesmo VPS rodam `~/noticias/cnn.py` e
+  `~/alexa-app-android/tarefas.py` (Alexa/tarefas). **Não derrubar, não
+  mexer.** Também não tocar na Central local (`central-local`, outro
+  projeto) nem em outros projetos deste PC.
+
+## 3. Decisões já tomadas (não perguntar, não reabrir)
+
+| Tema | Decisão |
+|---|---|
+| Rota Meta | **Direta na Meta (Cloud API), sem parceiro/BSP.** **Só o número 1 migra** (tem chip/SMS). O segundo número não tem chip, não migra nunca nesta tarefa e segue manual no aparelho. |
+| Horário do envio | **09:00 America/Sao_Paulo**, com conferência horária de recuperação (se o servidor estava fora às 9h, envia quando voltar, no mesmo dia). |
+| Mensagens | Só D-1 e D+1, templates de **utilidade** pt-BR (textos na Etapa 2). Quem pagou o ciclo não recebe D+1. Opt-out registrado nunca recebe. |
+| Resposta automática | **Nenhuma.** Cliente respondeu → alerta + conversa no app. |
+| App Android | **React Native + Expo (TypeScript), sem Android Studio.** APK gerado pelo **EAS Build** (nuvem) em perfil `preview` (APK instalável direto). Se o EAS exigir conta/login do Rosano, gerar também o caminho local por CLI (JDK + Android SDK command-line + Gradle) e deixar o comando pronto — registrar em STATUS o que faltou. |
+| Push | **Firebase Cloud Messaging (FCM)**, prioridade alta. |
+| Fila/worker | Sem Redis/serviço novo: fila e travas no PostgreSQL, worker dentro do backend. VPS fraco manda. |
+| Deploy | Imagem construída **fora do VPS** (neste PC ou GitHub Actions). No VPS só pull/up. Backup do banco antes de migration/deploy, rollback documentado e testado. |
+| Envio real | Só liga com credenciais Meta reais configuradas pelo painel **e** templates aprovados. Sem isso, tudo roda em **modo simulação** (gera a lista, não envia) e a ativação vira pendência externa registrada — nunca fingir envio. |
+
+## 4. Regras inegociáveis
+
+1. **Não pedir confirmação.** Decidir pelo plano; decisão nova necessária →
+   escolher a opção mais simples/segura, registrar em `STATUS-EXECUCAO.md`
+   e seguir.
+2. **Nunca** religar API não oficial de WhatsApp, nunca enviar mensagem
+   real de teste para cliente, nunca usar dado real de cliente em ambiente
+   local/teste (seed fictício).
+3. Segredos (token Meta, segredo de webhook, chave FCM, `.env`) **fora do
+   Git**, fora de logs, fora de prints. Só nomes de variáveis no código.
+4. Nunca `docker compose down -v`, nunca apagar volume/banco, nunca
+   migration sem backup antes.
+5. VPS fraco: **nenhum build no VPS**, nenhum serviço pesado novo, logs com
+   rotação/limite.
+6. Cada etapa termina com: testes rodados (resultado real), commit com
+   mensagem clara, linha de evidência em `STATUS-EXECUCAO.md`. Teste que
+   falhou não se apaga nem se desativa — corrige-se a causa.
+7. Se algo externo travar (conta Meta, verificação da empresa, template
+   aguardando aprovação, conta Expo/Firebase), **não parar a tarefa**:
+   concluir tudo que depende de código com mock/ambiente de teste, registrar
+   a pendência externa exata em STATUS e seguir para as próximas etapas.
+
+## 5. Etapas
+
+### Etapa 0 — Base limpa e checkpoint
+- Investigar os arquivos modificados (`git diff`): separar fim-de-linha de
+  mudança real; preservar mudança real em commit próprio, descartar só
+  ruído comprovado. Working tree limpa ao final.
+- Rodar a suíte atual (backend `npm test` + build, frontend build) e
+  registrar o resultado como linha de base.
+- Backup do banco de produção (script existente) guardado fora do VPS ou em
+  pasta de backups do VPS com data; registrar caminho/tamanho em STATUS.
+- Criar branch `codex/whatsapp-oficial` e atualizar `STATUS-EXECUCAO.md`.
+- **Aceite:** tree limpa, testes de base registrados, backup feito, branch
+  criada. Commit.
+
+**Implementação e verificação da etapa 0**
+
+- Referência local 18/12/2026, main 8614267. Antes de editar, criar codex/whatsapp-oficial a partir do estado revisado, registrar HEAD, origin, status, diff staged/unstaged, modos e git ls-files --eol. Os 31 rastreados modificados deram zero linhas com git diff --ignore-cr-at-eol --numstat. Conferir byte a byte normalizando apenas CRLF, preservar originais e mudanças do usuário separadamente. Não usar reset/clean nem adicionar PROMPT-ASTRA.txt e PROMPT-TAREFA.txt. Se necessário usar worktree limpo, levar ambos os MD e alterações pertinentes. Garantir LF de *.sh via .gitattributes. Trabalhar com staging explícito.
+- Node 22, npm ci por pasta, backend npm run prisma:generate antes do build (hoje tsc vem primeiro), npm test (hoje só backend/test/date.util.test.ts), npm run build em ambos e npm audit como na CI. Separar .env de teste, portas, nomes fixos de containers e volume. Conferir arquitetura, espaço, projeto Compose, proxy e contagens agregadas no VPS quando acessível. Dados do servidor abaixo são histórico, não evidência atual.
+- scripts/backup.sh produz backups/backup_*.tar.gz com database.dump -Fc e purga após 30 dias. Proteger acesso, reservar cópia fora da rotação, verificar SHA-256, tar e pg_restore -l. Ensaiar restauração isolada com dados fictícios. Sem acesso, seguir localmente e bloquear só mudanças remotas.
+
+### Etapa 1 — Modelo de dados (Prisma + migration)
+Novas tabelas (nomes finais a critério do executor, mantendo o sentido):
+- `whatsapp_accounts`: número oficial (phoneNumberId, wabaId, display
+  number, apelido, ativo, piloto ou não). Token **não** vai no banco em
+  texto puro — criptografia conforme abaixo.
+- `conversations`: cliente (opcional), conta WhatsApp, telefone do cliente,
+  última mensagem, janela de 24h expira em, não lidas, status.
+- `messages`: conversa, direção (in/out), tipo (texto/mídia/template),
+  corpo, mídia (id/url local), `wamid` único, status
+  (queued/sent/delivered/read/failed/received), timestamps, erro.
+- `billing_dispatches`: cliente, ciclo (vencimento completo), tipo
+  (D_MENOS_1/D_MAIS_1), conta, template, status
+  (enfileirado/enviado/entregue/lido/falhou/cancelado_pago/
+  cancelado_optout), `wamid`, tentativas. **Unique (cliente, ciclo, tipo)**
+  — é a trava anti-duplicidade.
+- `webhook_events`: payload bruto, tipo, processado em, erro (auditoria e
+  reprocesso).
+- `devices`: usuário, token FCM, plataforma, último uso (push do app).
+- Opt-out no cliente: campo/flag + data + origem.
+- Migration aditiva (não quebra o sistema manual atual), seed fictício de
+  desenvolvimento. Testes da migration em banco descartável.
+- **Aceite:** migration e rollback da aplicação testados em ambiente de teste, sistema atual
+  continua funcionando local. Commit.
+
+**Implementação e verificação da etapa 1**
+
+- Em backend/prisma/migrations há apenas 20261210030000_contact_center, dependente de customers. scripts/install.sh e update.sh usam db push. Congelar schema anterior, inspecionar _prisma_migrations e comparar estrutura real com prisma migrate diff. Criar baseline anterior a 20261210 a partir do schema legado sem ContactProgress e seu enum. Reproduzir sequência vazia → baseline → contact_center → oficial. Em banco existente usar migrate resolve --applied só para migrações sem registro cujos efeitos completos já estejam comprovados. Preservar SQL e checksum da antiga. Divergência exige reconciliação aditiva ensaiada antes de deploy. Proibir db push/reset em produção. Testar também clone estrutural gerado via db push legado com fixtures e comparar contagens, FKs, índices e diff final vazio.
+- Separar origem histórica de canal atual. Manter Customer.whatsappId e WhatsAppInstance para filtros, histórico, despesas e relatórios. Mapear IDs estáveis pelos dados da linha e conferir contagens (1 maior com chip, 2 manual), nunca pela ordem do GET /api/whatsapp. Adicionar originNumber (ONE/TWO/UNKNOWN), channel (MANUAL/OFFICIAL), migrationStatus, migratedAt, normalizedPhone indexado, optInAt/Source, optOutAt/Source. Backfill idempotente e auditável, 1 identificado oficial, 2 manual, nulos ou ambíguos em revisão sem disparo. Não inferir consentimento. Não apagar instâncias (cascade em despesas). Bloquear exclusão que perderia histórico financeiro ou de envio, oferecer inativação.
+- Conta lógica única ONE ligada à instância 1, IDs Meta únicos anuláveis em simulação. Conversa unique(accountId,peerWaId), lastInboundAt, lastReadMessageId, pendingReply. Mensagem com clientRequestId único por conta, autor, providerTimestamp, dispatchId único opcional e índice (conversationId,createdAt,id). Usar enums próprios, preservar MessageHistory, BillingLog e ContactProgress manuais. Fila com nextAttemptAt, leaseUntil, attemptId, lastErrorCode, índice (status,nextAttemptAt). Eventos com hash e itens deduplicáveis. Criar auth_sessions (userId, refreshHash, expiresAt, revokedAt), push_jobs unique(messageId,deviceId), registro de migração único por cliente ligado à mensagem e auditoria de alterações com usuário/data. FKs restritivas para auditoria. Seed fictício separado de prisma/seed.ts executado em todo startup.
+- Criar meta_config (accountId único, version, mode padrão simulacao, templates JSON validado, testedVersion, testedAt, webhookVerifiedAt, pilotAt, updatedBy, updatedAt) e meta_secrets (accountId, tipo, ciphertext, nonce, tag, keyVersion, unique por conta/tipo). IDs ficam em whatsapp_accounts. Criptografar token de acesso, App Secret e token de verificação com AES-256-GCM, chave aleatória de 32 bytes só no ambiente servidor, nonce novo por gravação e contexto conta/campo/versão da chave autenticado. Falha de chave bloqueia integração, sem apagar dados. Rotação transacional com leitura verificada antes de remover chave antiga. meta_audit registra ator, instante, ação, nomes dos campos e resultado sem valores. Gravar mudança e auditoria atomicamente. settings.controller.ts hoje lista tudo e aceita chaves arbitrárias, restringir às chaves públicas conhecidas e nunca usar settings para integração.
+
+### Etapa 2 — Módulo Meta Cloud API + templates
+- Cliente Graph API tipado: enviar template, enviar texto (janela 24h),
+  enviar mídia, marcar como lida, baixar mídia recebida. Timeout, retry com
+  backoff só em erro transitório, erro da Meta mapeado e registrado.
+- Modo **mock** completo para desenvolvimento/teste (sem rede), controlado
+  por variável de ambiente; produção nunca usa mock sem aviso em STATUS.
+- Templates pt-BR categoria utilidade, variáveis nome/valor/vencimento e
+  Pix/link das configurações existentes:
+  - `lembrete_vencimento`: aviso educado de vencimento amanhã.
+  - `aviso_vencido`: aviso educado de vencimento ontem, com Pix/link.
+  - `retomada_contato`: para iniciar conversa fora da janela de 24h.
+  - `aviso_novo_numero`: apresentação do número 1 aos clientes do número 2
+    (aviso de que a cobrança passa a vir deste número). Texto neutro de
+    serviço; se a Meta classificar como marketing, conferir tarifa e permissão específicas e usar só na migração, uma vez por cliente.
+  Textos neutros, sem promoção (não virar marketing). Arquivo
+  `docs/whatsapp/templates.md` com os textos exatos e o passo a passo de
+  submissão/aprovação na Meta.
+- **Aceite:** testes unitários do cliente (mock) verdes; templates
+  documentados. Commit.
+
+**Implementação e verificação da etapa 2**
+
+- Criar services/meta/config.ts e crypto.ts. Gerar token de verificação aleatório de 32 bytes via POST administrativo, exibir uma vez antes da persistência com Cache-Control no-store, salvar por PUT e limpar formulário. Nunca retornar segredos gravados, mesmo ao admin. Não registrar bodies, cabeçalhos, URLs sensíveis ou erros brutos. Construir URL pelo PUBLIC_BASE_URL confiável. Teste Graph somente leitura consulta número, associação via WABA/phone_numbers e WABA/message_templates paginados, compara nome/idioma/categoria/status, mostra erros traduzidos e distingue permissões de leitura de envio. Teste não comprova App Secret nem entrega, exigir evento assinado e piloto em separado. Não aceitar resultado obsoleto após edição.
+- Criar backend/src/services/meta/{client,mock,templates}.ts e configurar src/config/index.ts, .env.example e Compose com META_GRAPH_VERSION (versão suportada fixada na execução), META_CONFIG_KEY, PUBLIC_BASE_URL, META_TRANSPORT=mock|live (mock local, live no VPS para consultas, envios bloqueados pelo modo), FCM_PROJECT_ID, GOOGLE_APPLICATION_CREDENTIALS (arquivo montado somente leitura). Validar no início, exibir motivo de bloqueio. Separar transporte, permissão de envio humano e modo da rotina. Mock com IDs próprios e sem tráfego, simulação sem chamar transporte. Nenhuma rota recebe remetente ou token do cliente.
+- POST /{phoneNumberId}/messages, upload /{phoneNumberId}/media, GET /{mediaId} e download autenticado restrito à origem Meta validada. Testar payload, idioma pt_BR, ordem de parâmetros, erros 4xx, 429, 5xx, timeout e resposta sem ID. Política de repetição da etapa 4 vale para todo POST de mensagem.
+- Propostas para submissão em docs/whatsapp/templates.md, com exemplos fictícios, categoria efetiva, idioma, ID, versão e aprovação por modelo. Vincular BillingService.loadSettings em backend/src/services/billing.service.ts, PIX_KEY e PAYMENT_LINK. Nunca enviar placeholders vazios ou mensagem livre das regras manuais. Se faltar parâmetro, bloquear e explicar ou usar variante previamente aprovada.
+  - lembrete_vencimento — “Olá, {{1}}. Sua fatura de R$ {{2}} vence amanhã, {{3}}. Se já pagou, desconsidere este lembrete.”
+  - aviso_vencido — “Olá, {{1}}. Ainda não identificamos o pagamento de R$ {{2}} com vencimento ontem, {{3}}. Pix {{4}} ou link {{5}}. Se já pagou, desconsidere.”
+  - retomada_contato — “Olá, {{1}}. Podemos continuar o atendimento sobre sua fatura de {{2}} por aqui?” Usar só com contexto real.
+  - aviso_novo_numero — “Olá, {{1}}. Este é o novo número de atendimento da {{2}} para suas faturas. Salve este contato para falar conosco.” Usar nome da empresa. Os dois últimos exigem ação humana individual, nunca cron.
+
+### Etapa 3 — Webhook de entrada
+- `GET /webhooks/whatsapp` (verificação) e `POST /webhooks/whatsapp` com
+  validação de assinatura `X-Hub-Signature-256`; sem assinatura válida,
+  rejeita.
+- Responde 200 rápido, grava `webhook_events`, processa: mensagem recebida
+  (cria/atualiza conversa, salva mensagem, janela de 24h, não lidas++,
+  dispara push), status de saída (atualiza `messages` e
+  `billing_dispatches`), mídia recebida (baixa e guarda local com limite de
+  tamanho/tipo).
+- Idempotente por `wamid`/id do evento: reenvio da Meta não duplica
+  conversa, mensagem nem push.
+- **Aceite:** testes com payloads de exemplo da Meta (texto, mídia, status,
+  duplicado, assinatura inválida) verdes. Commit.
+
+**Implementação e verificação da etapa 3**
+
+- Extrair criação de app para backend/src/app.ts sem listen e deixar servidor e ciclo de workers em index.ts. Montar routes/meta-webhook.routes.ts antes de express.json e morgan. GET compara hub.mode e hub.verify_token e devolve hub.challenge puro ou 403. POST express.raw limitado, HMAC SHA-256 com App Secret decriptado nos bytes originais, tamanho e comparação em tempo constante antes do parse. 401 assinatura ruim, 400 inválido, 5xx se persistência falhar. Não logar query de verificação em Caddy, frontend/nginx.conf ou Express. Validar WABA e phone_number_id, ignorar conta alheia sem efeitos.
+- Processar todos entry/changes/messages/statuses. Em transação inserir inbound único por wamid, atualizar janela pelo maior timestamp recebido +24h, incrementar só não lidas novas, enfileirar um alerta por dispositivo. Número desconhecido abre conversa sem cadastrar devedor. Status por wamid+estado+timestamp, reconciliar órfãos antes/depois do retorno Graph, não regredir lido para enviado. Tratar falha separada. Retomar eventos interrompidos e isolar erros após limite. Nenhum caminho de entrada envia resposta. SAIR/PARAR inequívoco bloqueia telefone e cancela fila sem mensagem. Permitir registro manual de outras solicitações.
+- Backend read_only, /tmp efêmero. Montar volume persistente privado gravável por node, nomes aleatórios, validar bytes/MIME e extensão, streaming até 8 MiB por arquivo, download via endpoint autenticado, quota e limpeza programada (30 dias para mídia e bruto, manter metadados e deduplicação). Falha de mídia não perde texto ou alerta. Testar lote misto, replay concorrente, ordem invertida, mídia inválida, disco cheio e falha entre gravação e processamento.
+
+### Etapa 4 — Scheduler de cobrança D-1/D+1
+- Job diário 09:00 America/Sao_Paulo + conferência horária de recuperação;
+  trava por advisory lock no Postgres (uma execução por vez).
+- Regras: cliente ativo, telefone válido, sem opt-out; D-1 se vence amanhã;
+  D+1 se venceu ontem **e** sem pagamento do ciclo; respeitar recorrência e
+  o `dueDate` existentes; canal atual do cliente (campo novo no cadastro;
+  só clientes do canal oficial, inclusive migrados, entram no automático, os do segundo número
+  seguem no fluxo manual atual).
+- Modos: `desligado`, `simulacao` (grava simulação separada, não envia),
+  `ativo`. Padrão de instalação: **simulação**. Interruptor no painel.
+- Falha de envio: retry limitado com registro; erro permanente (número
+  inválido/opt-out da Meta) marca e não insiste.
+- **Aceite:** testes cobrindo D-1, D+1, já pagou, opt-out, duplicidade,
+  recuperação de horário, virada de mês/ano e fevereiro. Commit.
+
+**Implementação e verificação da etapa 4**
+
+- Criar services/billing-dispatch.service.ts e workers/{scheduler,outbox}.ts em backend/src. Iniciar após banco pronto, parar aquisição e aguardar tarefas no gracefulShutdown. Relógio injetável, dia civil em São Paulo, datas de negócio normalizadas a 12 UTC por utils/date.util.ts. Rodar às 09h, nas horas seguintes e no boot após 09h, até 23h59 locais. Sem recuperar dias anteriores. pg_try_advisory_xact_lock em transação curta para seleção e inserção. unique(customerId,dueDateReference,stage), referência é vencimento civil completo, não paidAt nem mês do envio. Usar só BEFORE_DUE e AFTER_DUE no domínio oficial.
+- PaymentService.markAsPaid já salva Payment.dueDateReference e avança Customer.dueDate em 1/3/6/12 meses. Não avançar no job. Levar leitura para dentro da transação com trava de cliente e referência esperada na baixa para evitar duplo avanço. Cancelar dispatch não enviado do ciclo junto com MessageHistory pendente. Indexar payments(customerId,dueDateReference). Comparar data civil inclusive registros legados com hora diferente. Revalidar antes do POST modo, dia, vencimento, canal, consentimento, telefone único, status ACTIVE, valor, bloqueios e ausência de pagamento nos dois casos. Edição/inativação/opt-out invalidam pendências. Registrar corrida se pagamento ocorrer após início do POST.
+- Simulação registra candidato e motivos de exclusão sem consumir a chave real (tabela billing_simulations separada com data e execução). Em ativo selecionar de novo, nunca promover lote simulado. OFF interrompe aquisição inclusive retentativas. Worker pequeno com FOR UPDATE SKIP LOCKED e lease, marcar SENDING antes da rede e persistir wamid ao aceitar. Repetir somente rejeição comprovadamente transitória sem aceite, máximo 3 tentativas no dia com espera crescente e Retry-After. Timeout ambíguo, queda após POST ou lease vencido em SENDING → UNKNOWN, reconciliar via webhook e referência opaca de correlação, sem reenvio cego. Não prometer entrega exatamente uma vez. Testar duas réplicas, restart, pausa, troca de modo, alteração de data, pagamento concorrente, telefone compartilhado e todas recorrências.
+
+### Etapa 5 — API para o aplicativo
+Endpoints autenticados (mesmo login do painel, token renovável, revogável):
+- conversas (número oficial, busca, não lidas),
+  conversa detalhada, enviar resposta (texto/mídia; valida janela de 24h e
+  devolve erro claro + opção de template fora dela), marcar lida;
+- contatos/clientes (busca, iniciar conversa), próximos vencimentos
+  (7/30 dias + vencidos), relatório (a vencer, vencidos, pagos no mês,
+  disparos por status, respostas pendentes);
+- registrar/remover token FCM do aparelho; teste de push;
+- exportar contatos (JSON completo e CSV/Excel), importar JSON com
+  deduplicação, e ação de migrar cliente do número 2 para o número 1
+  (registra origem, data e status da migração).
+- Rate limit, validação Zod, sem vazar dado de um número no outro.
+- **Aceite:** testes de API verdes, contrato documentado em
+  `docs/whatsapp/api-app.md`. Commit.
+
+**Implementação e verificação da etapa 5**
+
+Contrato sob /api em backend/src/routes/index.ts, novos arquivos official.routes.ts e admin-meta.routes.ts, controllers e services correspondentes. Validar Zod estrito, limites por usuário/IP, paginação por cursor, erros pt-BR com código estável. 401 sessão, 403 permissão, 409 conflito/janela, 413 tamanho, 422 dados, 429 limite. Verificar vínculo conta/recurso no servidor, nunca aceitar URL Graph arbitrária.
+- Hoje auth.controller.ts emite JWT 7d em login e updateProfile e auth.middleware.ts confia no payload. Manter login web compatível, criar POST /auth/mobile/login, /auth/refresh e /auth/logout, acesso curto com sessionId, renovar com token aleatório rotativo armazenado por hash, invalidar reutilização, logout, troca de senha e dispositivo. Validar sessão e usuário atuais. Para administração exigir ADMIN consultado no banco em cada ação inclusive leitura e teste, independentemente do JWT. Testar rebaixamento, sessão expirada, acesso cruzado e concorrência na renovação.
+- GET /official/conversations?search=&unread=&cursor=, GET /official/conversations/:id/messages, POST /official/conversations com customerId (abre sem enviar), POST /official/conversations/:id/messages com clientRequestId mais texto, mídia ou template permitido, PATCH /official/conversations/:id/read até mensagem indicada. POST /official/media multipart e GET /official/media/:id. Janela aberta só enquanto agora < lastInboundAt +24h, conferir novamente no worker. Retornar expiresAt e templates válidos. Lida não significa respondida. Pendente se última entrada ainda sem resposta humana aceita. Atualizar por polling incremental com pausa em background.
+- Reusar GET /customers com filtros originNumber/channel e busca, PUT /customers/:id com schemas ampliados, PATCH /customers/:id/consent com data e fonte. POST /customers/:id/migrate por operador cria aviso único pela conta 1, estado pendente até delivered/read, então transação muda canal e grava migratedAt, preserva origem TWO e whatsappId. Falha mantém manual, ambíguo aguarda conciliação. Conversar não migra. Mock só muda fixtures locais. GET /official/due?days=7|30&overdue=true (hoje inclusive, limite superior exclusivo, vencidos à parte), GET /official/report?month=YYYY-MM com quantidades e somas decimais por canal, pagamentos por paidAt local, fila e pendências separadas de simulação. PUT/DELETE /devices/:id e POST /devices/:id/test do usuário atual, renovar token FCM e inativar inválidos.
+- GET /admin/meta retorna status sanitizado, versão, IDs, URL pública, nomes/idiomas e indicadores de segredo configurado. PUT /admin/meta salva dados e templates com controle de versão, segredo omitido mantém anterior. POST /admin/meta/test valida versão salva sem enviar mensagem. POST /admin/meta/verify-token prepara token temporário e PATCH /admin/meta/mode controla desligado/simulacao/ativo com pré-requisitos no servidor. GET /admin/meta/dispatches e POST /admin/meta/simulate nunca enviam. GET /admin/meta/audit sem valores. Sem endpoints genéricos de decriptação.
+- Evoluir customer.routes.ts, customer.controller.ts, customer.service.ts e ContactsBackupPanel.tsx. GET /customers/export?format=json|csv sem filtros retorna TODOS em uma operação, inclusive inativos, migrados e sem vínculo, sem paginação. JSON 2.0 mantém version/exportedAt/total/contacts da 1.0, inclui ID estável, nome, telefone original/normalizado, amount decimal textual ou null, dueDate YYYY-MM-DD, recurrence, status, notes, customMessage, whatsappId/Name/Phone, origem, canal, migração, consentimento e bloqueios. Só contatos, sem chats, credenciais ou pagamentos. CSV UTF-8 BOM separado por ponto e vírgula, aspas, quebras, acentos, telefone como texto e proteção contra fórmulas. CSV compatível com Excel atende ao requisito.
+- POST /customers/import/preview e POST /customers/import usando mesmo parser para contacts, rawContent, JSON antigo/lista e CSV existente, preserve/override e skip/update. Validar versão, limites, total, campos e duplicados dentro do arquivo e banco. Hoje Map por telefone sobrescreve colisões. Usar ID estável com conferência de telefone, depois telefone normalizado + origem inequívoca, nunca fundir pessoas ambíguas. Preservar registros distintos com IDs próprios em restauração vazia. Resolver instância por mapeamento seguro, não impor default nem impedir importação sem instância. Revisar normalizePhone e testar DDD 55, com/sem DDI e números incertos sem alterar originais. Prévia sem escrita com contagens, conflitos e erros por linha, padrão pular. Revalidar no commit transacional, impedir sobrescrever baixa recente, remover opt-out, fabricar consentimento ou ativar disparo por upload. Em base nova guardar metadados restaurados sob revisão antes de habilitar. Testar ida e volta campo a campo e reimportação idempotente. Ajustar limite atual 1 MB apenas na rota e proxy, processar arquivos maiores em lotes internos com uma ação e resumo final.
+
+### Etapa 6 — Painel web
+- Telas novas no painel atual: Conversas (número oficial), status da
+  integração (contas, modo do scheduler, últimos disparos/erros), fila de
+  disparos D-1/D+1 com simulação, opt-out no cadastro do cliente, conta
+  WhatsApp por cliente.
+- Visual consistente com o painel existente, pt-BR, responsivo.
+- **Aceite:** build verde, telas conferidas no navegador local com seed
+  fictício (screenshot em STATUS). Commit.
+
+**Implementação e verificação da etapa 6**
+
+- frontend/src/App.tsx usa currentTab. Atualizar mapa de títulos, components/Sidebar.tsx, Header.tsx, types/index.ts, services/api.ts e context/AuthContext.tsx. Criar pages/Conversations.tsx, MetaIntegration.tsx e Dispatches.tsx. Busca, não lidas, pendências, detalhe, anexo, janela e erro recuperável. Fila por data/etapa/status, motivos de exclusão e simulação destacada. Separar BillingRules.tsx e MessageHistory.tsx manuais de templates e eventos reais.
+- Tela “Integração Meta” só para administrador na navegação e na renderização. Seções de credenciais (token de acesso, Phone Number ID, WABA ID, App Secret), webhook (URL e token com botões Copiar separados, Gerar/Substituir), quatro templates com nome e idioma, modo e botão “Testar conexão”. Indicador com última verificação, conta mascarada, webhook verificado/assinatura recebida, aprovação individual, bloqueios e orientação em português simples. Campos sensíveis vazios com máscara fixa após salvar, edição só por substituição. Sem persistência no navegador, telemetria ou cache. Mostrar aviso antes da rotação, cópia única antes de salvar e instrução para atualizar a Meta. Botão salvar separado do teste e da ativação. Mudança sensível invalida teste e volta a simulação.
+- Customers.tsx deve editar origem no cadastro, mostrar canal, consentimento, opt-out, migração e conflitos. Backup.tsx e Customers.tsx já montam ContactsBackupPanel, retirar promessa de exportar conversas e trava whatsapps.length === 0. Botões “Todos em JSON” e “Todos em Excel/CSV” ignoram filtros. Conferir Dashboard, Financial.tsx (wa.me direto), ContactCenter, App e serviços de histórico. Redirecionar contato oficial para conversa interna. Manter wa.me só como ação manual apropriada, sinalizar aparelho 2 pois o link não escolhe remetente. Proteger também /history/customer/:id/open e /contact-center/:customerId/open. Testar navegação móvel/desktop, teclado, estados vazios, erro, perfil comum e administrador, inspecionar rede sem segredos nas respostas salvas.
+
+### Etapa 7 — App Android (Expo/React Native, sem Android Studio)
+Pasta `app-android/` no repositório. TypeScript, Expo, navegação por abas:
+- **Conversas**: lista do número oficial, não lidas, busca; conversa com envio de texto e foto/anexo, indicador da
+  janela de 24h e aviso + template quando fora dela.
+- **Vencimentos**: próximos e vencidos, tocar abre/inicia conversa.
+- **Contatos**: clientes dos dois números com selo de origem (número 1 /
+  número 2-backup), iniciar conversa pelo número 1 com qualquer um deles,
+  ação "migrar para o número 1" nos clientes do número 2.
+- **Backup**: botão exportar contatos em JSON e em Excel/CSV, salvar/
+  compartilhar pelo Android; importar JSON de backup.
+- **Relatório**: resumo do mês e pendências.
+- **Alertas (requisito nº 1)**: FCM prioridade alta, canal de notificação
+  de importância máxima com som/vibração, toque abre a conversa certa;
+  tela "Saúde do alerta" guiando permissão de notificação, isenção de
+  bateria e ajustes do canal, com botão de teste. App fechado tem que alertar.
+- Login persistente e renovável; funciona em qualquer internet (HTTPS para
+  o VPS); tratamento de offline/erro sem perder mensagem digitada.
+- Build: **EAS Build perfil `preview` gerando APK**; `eas.json` e
+  `docs/whatsapp/app-android.md` com o passo a passo de gerar/instalar/
+  atualizar o APK sem Android Studio. Se faltar conta Expo/Firebase do
+  Rosano, deixar tudo pronto e registrar a pendência exata.
+- **Aceite:** typecheck/lint verdes, APK assinado gerado e abertura verificada quando houver dispositivo; evidência em STATUS. Commit.
+
+**Implementação e verificação da etapa 7**
+
+- Configurar app-android/app.config.ts, eas.json, src/{screens,navigation,services,storage}, HTTPS público /api, SecureStore para sessão, renovação única e limpeza no logout. Rascunho privado por usuário/conversa, prevenir envio repetido após reconexão. Usar seletor de documentos, armazenamento temporário privado, salvar pelo seletor Android e compartilhar com MIME correto. Limpar temporários. Testar cancelamento, permissão negada e importação do próprio arquivo.
+- FCM direto com token nativo, backend firebase-admin e canal criado antes do registro. Permissão de notificação em runtime, som/vibração, deep link com ID opaco e autenticação, sem corpo sensível na tela bloqueada. Testar aberto, fundo, processo encerrado normalmente e inicialização fria em aparelho. Registrar limites de parada forçada, bateria, silêncio e permissões. Não depender de tela cheia ou Expo Go.
+- Perfil preview com android.buildType apk. Executar eas build -p android --profile preview ou fazer prebuild Expo e gradlew.bat assembleRelease com SDK CLI/JDK compatíveis e assinatura de release protegida. Guardar chave de atualização fora do Git. Sem Firebase gerar variante instalável com push indisponível explícito. Verificar assinatura, instalação, atualização, versão, caminho e SHA-256. Entregar APK ao Rosano, nunca só comando ou AAB.
+
+### Etapa 8 — Teste ponta a ponta local
+- Docker local completo (backend, frontend, Postgres) com mock da Meta:
+  simular webhook de resposta → conversa aparece → push registrado →
+  resposta pelo app/API sai pelo mock → status atualiza.
+- Scheduler em simulação com seed fictício cobrindo os casos da Etapa 4;
+  conferir a lista gerada manualmente contra o seed.
+- Suíte completa verde (backend, frontend, app typecheck). Registrar
+  comandos e resultados em STATUS. Commit.
+
+**Implementação e verificação da etapa 8**
+
+- Criar backend/test/{migration,meta,webhook,dispatch,auth,backup,api}.test.ts e testes de componentes web/app. CI com PostgreSQL 16 efêmero, generate antes de tsc, npm test, builds, auditorias e app typecheck/lint/test. Testar import v1/v2, ausência de segredos inclusive nos erros e backup, chave errada, rotação e tentativas de ativação sem teste. Simular conexão Graph por fixtures e provar zero POST de mensagens em teste de conexão.
+- Oráculo com hoje 31/12 às 09h SP, ativos elegíveis ONE vencendo 01/01 e 30/12 dão 1 D-1 e 1 D+1. Hoje, pago, inativo, opt-out, TWO manual e desconhecido dão zero. Repetir 08h59, 10h, 23h59 e meia-noite, fevereiro bissexto, vencimento dia 31, janela 23h59/24h. Verificar manual 2 intacto, migração humana única, webhook repetido gera uma mensagem e um job por aparelho, nenhuma resposta automática. Rodar via Nginx com payload assinado, mock FCM e build nativa. Separar evidência simulada da física.
+
+### Etapa 9 — GitHub e deploy no VPS (envio ainda em simulação)
+- Push da branch, CI verde, merge em `main` (ou PR mergeado), tag de versão.
+- Imagem construída fora do VPS; deploy por SSH com o procedimento do
+  projeto: backup do banco → pull → migration → up → healthcheck → conferir
+  painel e webhook público HTTPS → rollback pronto e descrito.
+- Scheduler sobe em **simulação**; conferir a lista real gerada (sem
+  enviar) e registrar quantos receberiam D-1/D+1.
+- Não derrubar Alexa/tarefas nem outros containers; conferir `docker ps`
+  e memória depois.
+- **Aceite:** produção no ar com o código novo, envio desligado/simulado,
+  rollback documentado. Commit de documentação.
+
+**Implementação e verificação da etapa 9**
+
+- .github/workflows/ci.yml hoje dispara em PR, main, release/** e workflow_dispatch. Abrir PR da branch, aguardar checks e respeitar proteção. Adicionar publicação de backend/frontend por SHA e arquitetura real do VPS. Criar compose de produção só com image por digest, preservar projeto, rede, pgdata, portas, TZ, healthchecks e limites. Ajustar scripts/install.sh e update.sh e instruções da página Backup. Provisionar automaticamente chave de criptografia persistente e URL pública HTTPS nesta implantação, sem intervenção de Rosano. Nunca trocar chave no restart. Guardar recuperação separada do dump.
+- Registrar digests anteriores e configuração protegida, verificar espaço para duas versões. Backup recente verificado antes de migrar. Pull, conferir baseline, docker compose run --rm --no-deps --entrypoint prisma backend migrate deploy com arquivo/projeto de produção, só então up -d --no-build --no-deps backend frontend. Entry point normal roda seed, não executa migration. Preservar Caddy externo e testar /api/health, consulta autenticada ao banco, webhook GET inválido e POST inválido, sem SPA 200. Conferir simulação e zero saídas reais, memória/disco/logs e serviços vizinhos.
+- Falha de saúde, drift ou disparo indevido interrompe avanço. Desabilitar worker e transporte, preservar eventos e desconhecidos, voltar digests anteriores mantendo esquema aditivo. Ensaiar localmente. Em desastre restaurar dump em banco separado, validar e reconciliar escritas posteriores antes de troca. scripts/restore.sh usa --clean no banco alvo, nunca executar às cegas. Incluir mídia no plano de recuperação. Sem acesso remoto documentar exatamente até onde chegou.
+
+### Etapa 10 — Ativação real (só com o externo pronto)
+Executar somente o que as credenciais permitirem, sem inventar:
+- Conta Meta verificada, número 1 registrado na Cloud API, token
+  de longa duração e segredos salvos pelo painel, templates
+  aprovados, webhook assinado na Meta, Firebase configurado e APK instalado
+  em pelo menos um celular.
+- Teste real controlado: 1 mensagem para número do próprio Rosano, resposta
+  dele, alerta no app, resposta pelo app. Só depois ligar o scheduler
+  `ativo` no número 1. O segundo número não entra (sem chip).
+- Se qualquer item externo faltar: deixar checklist exato em STATUS
+  (o que falta, onde clica, o que colar onde) e **não** ligar envio real.
+- **Não existe plano/assinatura para comprar na Meta**: paga-se por
+  mensagem entregue. O cartão de crédito é
+  cadastrado pelo Rosano em business.facebook.com → Configurações do
+  negócio → Contas do WhatsApp → Configurações de pagamento → Formas de
+  pagamento → Adicionar (país Brasil, conferir moeda disponível e condições antes de salvar). Nunca pedir o cartão no chat/código.
+- **Só o número 1 migra** (decisão do Rosano em 2026-12-18): é o de mais
+  clientes e o único com chip para receber o SMS de registro. O segundo
+  número (~80 contatos) perdeu o chip, está só no aparelho e **não pode
+  ser registrado na API** — continua manual no celular, fora do escopo.
+  Na ativação do número 1: backup das conversas, excluir a conta dentro
+  do aplicativo **somente na hora, com o Rosano presente e o chip
+  recebendo SMS**, e registrar na Cloud API com o código recebido.
+  Depois disso esse número não fica mais online no celular físico: vive
+  na API da Meta + nosso sistema/app. Grupos, status e listas de
+  transmissão não vão para a API. As Etapas 0–9 **não dependem** disso:
+  executam já, com mock/simulação.
+
+**Implementação e verificação da etapa 10**
+
+- Antes de qualquer corte verificar elegibilidade na [política oficial](https://business.whatsapp.com/policy), que restringe serviços de cobrança de dívidas. Distinguir aviso transacional de fatura própria de atividade proibida. Se o caso não for permitido ou não estiver esclarecido, manter simulação e registrar motivo. Exigir permissão documentada para contatos iniciados pela empresa, inclusive apresentação. Nunca contornar classificação da Meta.
+- Rosano usa apenas painel e portais externos. Em Meta for Developers → WhatsApp → configuração da API obter IDs e acesso, nas configurações básicas do app obter segredo, no WhatsApp Manager conferir modelos e pagamento. Salvar em Integração Meta, testar, gerar e copiar token e URL para configuração de Webhooks, salvar token antes de validar na Meta, assinar messages e vincular app à WABA. Validar desafio e evento assinado. Conferir número exibido contra linha 1. Fazer verificações possíveis antes do corte e repetir após registro. Se troca exigir exclusão da conta, ato irreversível exclusivamente pelo titular na etapa do corte, após exportação verificada. Rollback de software não recupera a conta do celular.
+- Em simulação permitir piloto humano real apenas para destino próprio previamente verificado e restrito no servidor. Validar ida, retorno, alerta, resposta e status. Só liberar modo ativo após piloto, canal e política validados, modelos D-1/D+1 aprovados, webhook e dispositivo saudáveis. Revalidar no worker, bloquear modelo suspenso e registrar incidentes. Desligado bloqueia saídas e mantém entrada. Reverter pelo painel sem SSH.
+
+### Etapa 11 — Fechamento
+- Atualizar README e `docs/whatsapp/` (arquitetura, operação, templates,
+  app, deploy/rollback, custos).
+- `STATUS-EXECUCAO.md` completo: etapa por etapa, testes, commits, o que
+  está no ar, o que está em simulação e pendências externas.
+- Conferir o checklist de aceite abaixo item a item, com evidência.
+
+**Implementação e verificação da etapa 11**
+
+- Entregar também guia ilustrado sanitizado de ativação pelo painel, recuperação/rotação de chave, versão do APK e matriz de evidência com links para cada teste, release e pendência. Registrar SHA de cada etapa na seguinte e referenciar o último por tag sem ciclo de commits. Não marcar entrega técnica incompleta como pronta.
+
+## 6. Checklist de aceite (todos, ou pendência externa registrada)
+
+- [ ] Tree limpa, branch mergeada, CI verde.
+- [ ] Migration aplicada local e no VPS, com backup e rollback.
+- [ ] Webhook valida assinatura, é idempotente e registra tudo.
+- [ ] Scheduler D-1/D+1 correto nos testes e em simulação real.
+- [ ] Automação nunca responde cliente; só alerta.
+- [ ] App Android gera APK sem Android Studio; alerta com app fechado
+      testado ou pendência externa exata registrada.
+- [ ] Resposta pelo app sai pelo número oficial da conversa (mock ou real,
+      conforme credenciais).
+- [ ] Relatório, vencimentos e iniciar conversa funcionando.
+- [ ] Contatos dos dois números no app, backup JSON + Excel/CSV exportando
+      e importando, migração de cliente do número 2 para o número 1
+      funcionando (mock ou real, conforme credenciais).
+- [ ] VPS saudável depois do deploy, Alexa/tarefas intactos, memória ok.
+- [ ] Nenhum segredo no Git; nenhum envio real sem template aprovado.
+
+- [ ] Administrador configura pelo painel token, IDs, App Secret, modelos, idioma e três modos sem arquivo ou SSH. Copia URL e token gerado uma vez. Teste sem envio e status em português validados.
+- [ ] Não administrador bloqueado inclusive na API. Segredos cifrados, chave exclusiva do servidor, máscaras após salvar, rotação e auditoria sem valores verificadas. Sem vazamentos em logs, rede de leitura ou exportações.
+- [ ] Número 2 continua no aparelho, nenhum registro Meta. Origem preservada após migração individual. JSON completo restaurado duas vezes sem duplicar e CSV conferido no Excel.
+
+## 7. Como terminar
+
+Quando todas as etapas executáveis estiverem concluídas e o checklist
+conferido (com pendências externas, se houver, listadas em
+`STATUS-EXECUCAO.md`), responder **exatamente** com a frase abaixo,
+seguida de um resumo curto do que foi entregue e das pendências externas:
+
+✅ TAREFA FINALIZADA — cobrança oficial Meta + app Android entregues conforme o plano.
