@@ -54,6 +54,101 @@ enum ExpenseStatus {
   CANCELLED
 }
 
+enum CustomerOriginNumber {
+  ONE
+  TWO
+  UNKNOWN
+}
+
+enum CustomerChannel {
+  MANUAL
+  OFFICIAL
+}
+
+enum CustomerMigrationStatus {
+  NOT_MIGRATED
+  PENDING
+  SENT
+  FAILED
+}
+
+enum ConversationStatus {
+  OPEN
+  CLOSED
+}
+
+enum OfficialMessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum OfficialMessageKind {
+  TEXT
+  MEDIA
+  TEMPLATE
+}
+
+enum OfficialMessageStatus {
+  QUEUED
+  SENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  RECEIVED
+  UNKNOWN
+}
+
+enum DispatchType {
+  D_MINUS_1
+  D_PLUS_1
+  MIGRATION
+  HUMAN_TEMPLATE
+}
+
+enum DispatchStatus {
+  QUEUED
+  SENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  CANCELLED_PAID
+  CANCELLED_OPTOUT
+  UNKNOWN
+}
+
+enum SchedulerMode {
+  OFF
+  SIMULATION
+  ACTIVE
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum DevicePlatform {
+  ANDROID
+  IOS
+  WEB
+}
+
+enum PushJobStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum MetaSecretType {
+  ACCESS_TOKEN
+  APP_SECRET
+  VERIFY_TOKEN
+}
+
 model User {
   id        String   @id @default(uuid())
   email     String   @unique
@@ -62,6 +157,11 @@ model User {
   role      String   @default("ADMIN")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  sessions     AuthSession[]
+  devices      Device[]
+  sentMessages OfficialMessage[] @relation("MessageAuthor")
+  metaChanges  MetaAudit[]
 
   @@map("users")
 }
@@ -80,33 +180,48 @@ model WhatsAppInstance {
   customers        Customer[]
   messages         MessageHistory[]
   supplierExpenses SupplierExpense[]
+  officialAccount  WhatsAppAccount?
 
   @@map("whatsapp_instances")
 }
 
 model Customer {
-  id            String         @id @default(uuid())
-  name          String
-  phone         String
-  dueDate       DateTime
-  recurrence    RecurrenceType @default(MENSAL)
-  amount        Decimal?       @db.Decimal(10, 2)
-  whatsappId    String?
-  customMessage String?        @db.Text
-  status        CustomerStatus @default(ACTIVE)
-  notes         String?        @db.Text
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  id              String                  @id @default(uuid())
+  name            String
+  phone           String
+  dueDate         DateTime
+  recurrence      RecurrenceType          @default(MENSAL)
+  amount          Decimal?                @db.Decimal(10, 2)
+  whatsappId      String?
+  customMessage   String?                 @db.Text
+  status          CustomerStatus          @default(ACTIVE)
+  notes           String?                 @db.Text
+  originNumber    CustomerOriginNumber    @default(UNKNOWN)
+  channel         CustomerChannel         @default(MANUAL)
+  migrationStatus CustomerMigrationStatus @default(NOT_MIGRATED)
+  migratedAt      DateTime?
+  normalizedPhone String?
+  optInAt         DateTime?
+  optInSource     String?
+  optOutAt        DateTime?
+  optOutSource    String?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
 
-  whatsapp      WhatsAppInstance? @relation(fields: [whatsappId], references: [id], onDelete: SetNull)
-  payments      Payment[]
-  messages      MessageHistory[]
-  billingLogs   BillingLog[]
+  whatsapp        WhatsAppInstance?  @relation(fields: [whatsappId], references: [id], onDelete: SetNull)
+  payments        Payment[]
+  messages        MessageHistory[]
+  billingLogs     BillingLog[]
   contactProgress ContactProgress?
+  conversations   Conversation[]
+  dispatches      BillingDispatch[]
+  migration       CustomerMigration?
 
   @@index([phone])
   @@index([dueDate])
   @@index([status])
+  @@index([normalizedPhone])
+  @@index([originNumber, channel])
   @@map("customers")
 }
 
@@ -119,7 +234,7 @@ model ContactProgress {
   createdAt   DateTime              @default(now())
   updatedAt   DateTime              @updatedAt
 
-  customer    Customer              @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
   @@index([status])
   @@map("contact_progress")
@@ -134,10 +249,11 @@ model Payment {
   notes            String?  @db.Text
   createdAt        DateTime @default(now())
 
-  customer         Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
   @@index([customerId])
   @@index([paidAt])
+  @@index([customerId, dueDateReference])
   @@map("payments")
 }
 
@@ -148,7 +264,7 @@ model BillingLog {
   stage            BillingStage
   sentAt           DateTime     @default(now())
 
-  customer         Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
   @@unique([customerId, dueDateReference, stage])
   @@index([customerId])
@@ -156,20 +272,20 @@ model BillingLog {
 }
 
 model MessageHistory {
-  id            String         @id @default(uuid())
+  id            String        @id @default(uuid())
   customerId    String?
   whatsappId    String?
   phone         String
-  message       String         @db.Text
-  stage         BillingStage   @default(MANUAL)
-  status        MessageStatus  @default(PENDING)
-  failureReason String?        @db.Text
+  message       String        @db.Text
+  stage         BillingStage  @default(MANUAL)
+  status        MessageStatus @default(PENDING)
+  failureReason String?       @db.Text
   openedAt      DateTime?
   sentAt        DateTime?
-  createdAt     DateTime       @default(now())
+  createdAt     DateTime      @default(now())
 
-  customer      Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  whatsapp      WhatsAppInstance? @relation(fields: [whatsappId], references: [id], onDelete: SetNull)
+  customer Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  whatsapp WhatsAppInstance? @relation(fields: [whatsappId], references: [id], onDelete: SetNull)
 
   @@index([customerId])
   @@index([whatsappId])
@@ -203,10 +319,305 @@ model SupplierExpense {
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 
-  whatsapp    WhatsAppInstance? @relation(fields: [whatsappId], references: [id], onDelete: Cascade)
+  whatsapp WhatsAppInstance? @relation(fields: [whatsappId], references: [id], onDelete: Cascade)
 
   @@index([whatsappId])
   @@index([dueDate])
   @@index([status])
   @@map("supplier_expenses")
+}
+
+model WhatsAppAccount {
+  id            String    @id @default(uuid())
+  scope         String    @unique @default("ONE")
+  instanceId    String?   @unique
+  phoneNumberId String?   @unique
+  wabaId        String?
+  displayNumber String?
+  alias         String    @default("Número oficial")
+  active        Boolean   @default(false)
+  pilotAt       DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  instance      WhatsAppInstance?   @relation(fields: [instanceId], references: [id], onDelete: Restrict)
+  conversations Conversation[]
+  messages      OfficialMessage[]
+  dispatches    BillingDispatch[]
+  metaConfig    MetaConfig?
+  secrets       MetaSecret[]
+  webhookEvents WebhookEvent[]
+  audit         MetaAudit[]
+  migrations    CustomerMigration[]
+
+  @@index([wabaId])
+  @@map("whatsapp_accounts")
+}
+
+model Conversation {
+  id                String             @id @default(uuid())
+  accountId         String
+  customerId        String?
+  peerWaId          String
+  phone             String
+  lastMessageAt     DateTime?
+  lastInboundAt     DateTime?
+  windowExpiresAt   DateTime?
+  lastReadMessageId String?
+  unreadCount       Int                @default(0)
+  pendingReply      Boolean            @default(false)
+  status            ConversationStatus @default(OPEN)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  account  WhatsAppAccount   @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  customer Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  messages OfficialMessage[]
+
+  @@unique([accountId, peerWaId])
+  @@index([accountId, updatedAt])
+  @@index([customerId])
+  @@index([pendingReply, lastMessageAt])
+  @@map("conversations")
+}
+
+model OfficialMessage {
+  id                String                   @id @default(uuid())
+  accountId         String
+  conversationId    String
+  direction         OfficialMessageDirection
+  kind              OfficialMessageKind
+  status            OfficialMessageStatus    @default(QUEUED)
+  body              String?                  @db.Text
+  mediaId           String?
+  mediaPath         String?
+  mediaMimeType     String?
+  mediaSize         Int?
+  templateName      String?
+  wamid             String?                  @unique
+  clientRequestId   String?
+  dispatchId        String?                  @unique
+  authorUserId      String?
+  providerTimestamp DateTime?
+  errorCode         String?
+  errorMessage      String?                  @db.Text
+  sentAt            DateTime?
+  deliveredAt       DateTime?
+  readAt            DateTime?
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+
+  account      WhatsAppAccount    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  conversation Conversation       @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  author       User?              @relation("MessageAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
+  pushJobs     PushJob[]
+  migration    CustomerMigration?
+  dispatch     BillingDispatch?   @relation(fields: [dispatchId], references: [id], onDelete: SetNull)
+
+  @@unique([accountId, clientRequestId])
+  @@index([conversationId, createdAt, id])
+  @@index([status, createdAt])
+  @@map("messages")
+}
+
+model BillingDispatch {
+  id               String         @id @default(uuid())
+  customerId       String
+  accountId        String
+  dueDateReference DateTime
+  type             DispatchType
+  status           DispatchStatus @default(QUEUED)
+  templateName     String
+  wamid            String?        @unique
+  attempts         Int            @default(0)
+  nextAttemptAt    DateTime?
+  leaseUntil       DateTime?
+  attemptId        String?
+  lastErrorCode    String?
+  lastError        String?        @db.Text
+  sentAt           DateTime?
+  deliveredAt      DateTime?
+  readAt           DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  customer Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  account  WhatsAppAccount  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  message  OfficialMessage?
+
+  @@unique([customerId, dueDateReference, type])
+  @@index([status, nextAttemptAt])
+  @@index([accountId, createdAt])
+  @@map("billing_dispatches")
+}
+
+model BillingSimulation {
+  id               String        @id @default(uuid())
+  runId            String
+  customerId       String?
+  dueDateReference DateTime?
+  type             DispatchType?
+  eligible         Boolean
+  reason           String?
+  createdAt        DateTime      @default(now())
+
+  @@index([runId, createdAt])
+  @@map("billing_simulations")
+}
+
+model WebhookEvent {
+  id          String             @id @default(uuid())
+  accountId   String?
+  payloadHash String
+  eventType   String
+  payload     String             @db.Text
+  status      WebhookEventStatus @default(RECEIVED)
+  receivedAt  DateTime           @default(now())
+  processedAt DateTime?
+  error       String?            @db.Text
+  attempts    Int                @default(0)
+
+  account WhatsAppAccount?   @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  items   WebhookEventItem[]
+
+  @@index([payloadHash])
+  @@index([status, receivedAt])
+  @@map("webhook_events")
+}
+
+model WebhookEventItem {
+  id          String    @id @default(uuid())
+  eventId     String
+  itemKey     String
+  itemType    String
+  processedAt DateTime?
+  error       String?   @db.Text
+
+  event WebhookEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, itemKey])
+  @@index([itemType])
+  @@map("webhook_event_items")
+}
+
+model Device {
+  id         String         @id @default(uuid())
+  userId     String
+  token      String         @unique
+  platform   DevicePlatform @default(ANDROID)
+  lastUsedAt DateTime       @default(now())
+  disabledAt DateTime?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pushJobs PushJob[]
+
+  @@index([userId, disabledAt])
+  @@map("devices")
+}
+
+model PushJob {
+  id        String        @id @default(uuid())
+  messageId String
+  deviceId  String
+  status    PushJobStatus @default(QUEUED)
+  attempts  Int           @default(0)
+  sentAt    DateTime?
+  lastError String?       @db.Text
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  message OfficialMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  device  Device          @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, deviceId])
+  @@index([status, createdAt])
+  @@map("push_jobs")
+}
+
+model AuthSession {
+  id          String    @id @default(uuid())
+  userId      String
+  refreshHash String    @unique
+  familyId    String
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([familyId])
+  @@map("auth_sessions")
+}
+
+model MetaConfig {
+  id                String        @id @default(uuid())
+  accountId         String        @unique
+  version           Int           @default(1)
+  mode              SchedulerMode @default(SIMULATION)
+  templates         Json
+  testedVersion     Int?
+  testedAt          DateTime?
+  webhookVerifiedAt DateTime?
+  updatedBy         String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  account WhatsAppAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@map("meta_config")
+}
+
+model MetaSecret {
+  id         String         @id @default(uuid())
+  accountId  String
+  type       MetaSecretType
+  ciphertext String         @db.Text
+  nonce      String
+  tag        String
+  keyVersion Int            @default(1)
+  updatedAt  DateTime       @updatedAt
+
+  account WhatsAppAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId, type])
+  @@map("meta_secrets")
+}
+
+model MetaAudit {
+  id        String   @id @default(uuid())
+  accountId String
+  actorId   String
+  action    String
+  fields    String[]
+  result    String
+  createdAt DateTime @default(now())
+
+  account WhatsAppAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  actor   User            @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, createdAt])
+  @@map("meta_audit")
+}
+
+model CustomerMigration {
+  id          String                  @id @default(uuid())
+  customerId  String                  @unique
+  accountId   String
+  messageId   String?                 @unique
+  status      CustomerMigrationStatus @default(PENDING)
+  requestedBy String?
+  requestedAt DateTime                @default(now())
+  completedAt DateTime?
+  lastError   String?                 @db.Text
+
+  customer Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  account  WhatsAppAccount  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  message  OfficialMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([status, requestedAt])
+  @@map("customer_migrations")
 }
