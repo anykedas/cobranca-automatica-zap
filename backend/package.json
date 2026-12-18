@@ -12,7 +12,8 @@
     "prisma:migrate": "prisma migrate deploy",
     "prisma:push": "prisma db push",
     "prisma:seed": "tsx prisma/seed.ts",
-    "prisma:seed:dev": "tsx prisma/seed.dev.ts"
+    "prisma:seed:dev": "tsx prisma/seed.dev.ts",
+    "meta:rotate-key": "node dist/ops/rotate-meta-key.js"
   },
   "dependencies": {
     "@prisma/client": "^5.19.0",

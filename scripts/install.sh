@@ -47,6 +47,13 @@ set -a
 source .env
 set +a
 APP_PORT=${APP_PORT:-3000}
+APP_IMAGE_TAG=${DEPLOY_IMAGE_TAG:-$(git rev-parse HEAD)}
+if [[ ! "$APP_IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "APP_IMAGE_TAG precisa ser o SHA completo (40 caracteres) de uma imagem publicada pela CI."
+  exit 1
+fi
+export APP_IMAGE_TAG
+export COMPOSE_FILE="${PROJECT_DIR}/docker-compose.yml:${PROJECT_DIR}/docker-compose.release.yml"
 
 ufw allow 22/tcp || true
 ufw allow 80/tcp || true
@@ -57,9 +64,9 @@ ufw --force enable || true
 mkdir -p backups
 chmod 700 backups
 
-echo "Construindo imagens..."
+echo "Validando compose de produção e baixando imagens publicadas..."
 docker compose config --quiet
-docker compose build backend frontend
+docker compose pull postgres backend frontend
 echo "Iniciando PostgreSQL..."
 docker compose up -d postgres
 for attempt in $(seq 1 30); do
@@ -73,8 +80,17 @@ for attempt in $(seq 1 30); do
   sleep 2
 done
 
+echo "Validando ou provisionando a chave persistente de criptografia Meta..."
+bash "${PROJECT_DIR}/scripts/ensure-meta-key.sh"
+set -a
+source .env
+set +a
+APP_IMAGE_TAG=${DEPLOY_IMAGE_TAG:-$(git rev-parse HEAD)}
+export APP_IMAGE_TAG
+
 echo "Aplicando schema..."
-docker compose run --rm --no-deps --entrypoint prisma backend db push
+bash "${PROJECT_DIR}/scripts/prepare-migrations.sh"
+docker compose run --rm --no-deps --entrypoint prisma backend migrate deploy
 echo "Iniciando aplicação..."
 docker compose up -d --remove-orphans
 

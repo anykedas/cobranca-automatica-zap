@@ -1,0 +1,12 @@
+# Produção: imagem imutável publicada pelo job publish-images da CI.
+# O compose local padrão continua usando build para desenvolvimento.
+services:
+  backend:
+    build: null
+    image: ghcr.io/anykedas/cobranca-automatica-zap-backend:${APP_IMAGE_TAG:?Defina APP_IMAGE_TAG com o SHA completo publicado}
+    pull_policy: always
+
+  frontend:
+    build: null
+    image: ghcr.io/anykedas/cobranca-automatica-zap-frontend:${APP_IMAGE_TAG:?Defina APP_IMAGE_TAG com o SHA completo publicado}
+    pull_policy: always

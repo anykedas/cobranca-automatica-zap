@@ -95,7 +95,7 @@ jobs:
         env:
           PGPASSWORD: LocalOnlyTestPassword123!
         run: |
-          for db in api_test auth_test dispatch_test webhook_test; do
+          for db in api_test auth_test dispatch_test webhook_test rotation_test; do
             createdb --host 127.0.0.1 --username cobranca_test "$db"
             export DATABASE_URL="postgresql://cobranca_test:LocalOnlyTestPassword123!@127.0.0.1:5432/${db}?schema=public"
             npx prisma migrate deploy
@@ -129,6 +129,12 @@ jobs:
           PUBLIC_BASE_URL: https://cobranca.example.invalid
           RUN_WEBHOOK_INTEGRATION: "true"
         run: npx tsx --test test/webhook.test.ts
+      - name: Run encryption key rotation integration
+        env:
+          DATABASE_URL: postgresql://cobranca_test:LocalOnlyTestPassword123!@127.0.0.1:5432/rotation_test?schema=public
+          META_CONFIG_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          RUN_KEY_ROTATION_INTEGRATION: "true"
+        run: npx tsx --test test/key-rotation.test.ts
       - name: Build backend and audit dependencies
         run: npm run build && npm audit
 
