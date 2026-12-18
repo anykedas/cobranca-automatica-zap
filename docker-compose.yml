@@ -38,6 +38,15 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set_ADMIN_PASSWORD_in_.env}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173}
       TZ: ${TZ:-America/Sao_Paulo}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      MEDIA_STORAGE_DIR: /data/media
+      META_GRAPH_VERSION: ${META_GRAPH_VERSION:-v26.0}
+      META_TRANSPORT: ${META_TRANSPORT:-live}
+      META_CONFIG_KEY: ${META_CONFIG_KEY:-}
+      META_CONFIG_KEY_VERSION: ${META_CONFIG_KEY_VERSION:-1}
+      META_CONFIG_KEY_PREVIOUS: ${META_CONFIG_KEY_PREVIOUS:-}
+      META_CONFIG_KEY_PREVIOUS_VERSION: ${META_CONFIG_KEY_PREVIOUS_VERSION:-0}
+      FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -48,6 +57,9 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    volumes:
+      - media_store:/data/media
+      - ${GOOGLE_APPLICATION_CREDENTIALS_FILE:-./secrets/firebase-service-account.json}:/run/secrets/firebase-service-account.json:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 20s
@@ -92,6 +104,8 @@ services:
 
 volumes:
   pgdata:
+    driver: local
+  media_store:
     driver: local
 
 networks:

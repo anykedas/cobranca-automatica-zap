@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import dotenv from 'dotenv';
+import path from 'node:path';
 
 dotenv.config();
 
@@ -34,7 +35,8 @@ export const config = {
   metaConfigKey: process.env.META_CONFIG_KEY || '',
   metaConfigKeyVersion: Number.parseInt(process.env.META_CONFIG_KEY_VERSION || '1', 10),
   metaConfigKeyPrevious: process.env.META_CONFIG_KEY_PREVIOUS || '',
-  metaConfigKeyPreviousVersion: Number.parseInt(process.env.META_CONFIG_KEY_PREVIOUS_VERSION || '0', 10)
+  metaConfigKeyPreviousVersion: Number.parseInt(process.env.META_CONFIG_KEY_PREVIOUS_VERSION || '0', 10),
+  mediaStorageDir: path.resolve(process.env.MEDIA_STORAGE_DIR || './var/media')
 };
 
 export const prisma = new PrismaClient();

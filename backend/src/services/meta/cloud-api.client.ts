@@ -198,8 +198,26 @@ export class GraphCloudApiClient implements MetaCloudClient {
     if (!response.ok) throw new MetaApiError(response.status, null, response.status === 429 || response.status >= 500, null, 'A Meta não permitiu baixar o arquivo.');
     const declaredSize = Number(response.headers.get('content-length') || 0);
     if (declaredSize > maxBytes) throw new Error('O arquivo excede o limite permitido.');
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > maxBytes) throw new Error('O arquivo excede o limite permitido.');
+    if (!response.body) throw new MetaApiError(null, null, true, null, 'A Meta não retornou o conteúdo do arquivo.');
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error('O arquivo excede o limite permitido.');
+      }
+      chunks.push(part.value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
     return bytes;
   }
 }

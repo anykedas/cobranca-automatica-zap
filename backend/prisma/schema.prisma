@@ -149,6 +149,13 @@ enum MetaSecretType {
   VERIFY_TOKEN
 }
 
+enum MediaJobStatus {
+  QUEUED
+  PROCESSING
+  SAVED
+  FAILED
+}
+
 model User {
   id        String   @id @default(uuid())
   email     String   @unique
@@ -346,6 +353,7 @@ model WhatsAppAccount {
   dispatches    BillingDispatch[]
   metaConfig    MetaConfig?
   secrets       MetaSecret[]
+  mediaJobs     MediaJob[]
   webhookEvents WebhookEvent[]
   audit         MetaAudit[]
   migrations    CustomerMigration[]
@@ -413,6 +421,7 @@ model OfficialMessage {
   pushJobs     PushJob[]
   migration    CustomerMigration?
   dispatch     BillingDispatch?   @relation(fields: [dispatchId], references: [id], onDelete: SetNull)
+  mediaJobs    MediaJob[]
 
   @@unique([accountId, clientRequestId])
   @@index([conversationId, createdAt, id])
@@ -466,22 +475,24 @@ model BillingSimulation {
 }
 
 model WebhookEvent {
-  id          String             @id @default(uuid())
-  accountId   String?
-  payloadHash String
-  eventType   String
-  payload     String             @db.Text
-  status      WebhookEventStatus @default(RECEIVED)
-  receivedAt  DateTime           @default(now())
-  processedAt DateTime?
-  error       String?            @db.Text
-  attempts    Int                @default(0)
+  id            String             @id @default(uuid())
+  accountId     String?
+  payloadHash   String
+  eventType     String
+  payload       String             @db.Text
+  status        WebhookEventStatus @default(RECEIVED)
+  receivedAt    DateTime           @default(now())
+  processedAt   DateTime?
+  nextAttemptAt DateTime?
+  leaseUntil    DateTime?
+  error         String?            @db.Text
+  attempts      Int                @default(0)
 
   account WhatsAppAccount?   @relation(fields: [accountId], references: [id], onDelete: SetNull)
   items   WebhookEventItem[]
 
   @@index([payloadHash])
-  @@index([status, receivedAt])
+  @@index([status, nextAttemptAt, leaseUntil])
   @@map("webhook_events")
 }
 
@@ -534,6 +545,26 @@ model PushJob {
   @@unique([messageId, deviceId])
   @@index([status, createdAt])
   @@map("push_jobs")
+}
+
+model MediaJob {
+  id            String         @id @default(uuid())
+  messageId     String         @unique
+  accountId     String
+  status        MediaJobStatus @default(QUEUED)
+  attempts      Int            @default(0)
+  nextAttemptAt DateTime?
+  leaseUntil    DateTime?
+  mediaPath     String?
+  lastError     String?        @db.Text
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  message OfficialMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  account WhatsAppAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([status, nextAttemptAt, leaseUntil])
+  @@map("media_jobs")
 }
 
 model AuthSession {

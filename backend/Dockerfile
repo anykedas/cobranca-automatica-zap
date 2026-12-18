@@ -32,7 +32,10 @@ COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY docker-entrypoint.sh ./
 
-RUN chmod 0555 docker-entrypoint.sh
+RUN mkdir -p /data/media \
+    && chown node:node /data/media \
+    && chmod 0700 /data/media \
+    && chmod 0555 docker-entrypoint.sh
 
 USER node
 
