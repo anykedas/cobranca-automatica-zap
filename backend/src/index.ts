@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { config, prisma } from './config/index.js';
 import { processPendingMediaJobs, processPendingWebhookEvents } from './services/meta/webhook.service.js';
+import { isSchedulerWindow, processNextBillingDispatch, runBillingScheduler, saoPauloDateKey, saoPauloHour } from './services/billing-dispatch.service.js';
 
 const app = createApp();
 const server = app.listen(config.port, '0.0.0.0', () => {
@@ -9,6 +10,8 @@ const server = app.listen(config.port, '0.0.0.0', () => {
 
 let webhookWorkerBusy = false;
 let mediaWorkerBusy = false;
+let billingWorkerBusy = false;
+let schedulerLastWindow = '';
 const activeWorkers = new Set<Promise<void>>();
 
 const webhookWorker = setInterval(() => {
@@ -33,10 +36,38 @@ const mediaWorker = setInterval(() => {
 }, 5_000);
 mediaWorker.unref();
 
+async function schedulerTick() {
+  const now = new Date();
+  if (!isSchedulerWindow(now)) return;
+  const windowKey = `${saoPauloDateKey(now)}:${String(saoPauloHour(now)).padStart(2, '0')}`;
+  if (schedulerLastWindow === windowKey) return;
+  const result = await runBillingScheduler(now);
+  if (!result.skipped || result.mode === 'LOCKED') schedulerLastWindow = windowKey;
+}
+
+void schedulerTick().catch((error: unknown) => console.error('[Scheduler de cobrança] Falha na execução.', error instanceof Error ? error.name : 'erro interno'));
+const schedulerWorker = setInterval(() => {
+  void schedulerTick().catch((error: unknown) => console.error('[Scheduler de cobrança] Falha na execução.', error instanceof Error ? error.name : 'erro interno'));
+}, 60_000);
+schedulerWorker.unref();
+
+const billingOutboxWorker = setInterval(() => {
+  if (billingWorkerBusy) return;
+  billingWorkerBusy = true;
+  const work = processNextBillingDispatch()
+    .then(() => undefined)
+    .catch((error: unknown) => console.error('[Fila de cobrança] Worker interrompido.', error instanceof Error ? error.name : 'erro interno'))
+    .finally(() => { billingWorkerBusy = false; activeWorkers.delete(work); });
+  activeWorkers.add(work);
+}, 5_000);
+billingOutboxWorker.unref();
+
 async function gracefulShutdown(signal: string) {
   console.log(`Sinal de parada recebido (${signal}). Encerrando...`);
   clearInterval(webhookWorker);
   clearInterval(mediaWorker);
+  clearInterval(schedulerWorker);
+  clearInterval(billingOutboxWorker);
   server.close(async () => {
     await Promise.allSettled([...activeWorkers]);
     await prisma.$disconnect();

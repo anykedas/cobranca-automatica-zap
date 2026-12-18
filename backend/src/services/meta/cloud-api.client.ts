@@ -30,11 +30,17 @@ export class MetaApiError extends Error {
     public readonly subcode: number | null,
     public readonly transient: boolean,
     public readonly retryAfterSeconds: number | null,
-    public readonly userMessage: string
+    public readonly userMessage: string,
+    options: { ambiguous?: boolean; safeToRetry?: boolean } = {}
   ) {
     super(userMessage);
     this.name = 'MetaApiError';
+    this.ambiguous = options.ambiguous === true;
+    this.safeToRetry = options.safeToRetry === true;
   }
+
+  public readonly ambiguous: boolean;
+  public readonly safeToRetry: boolean;
 }
 
 export interface MetaCloudClient {
@@ -98,7 +104,7 @@ export class GraphCloudApiClient implements MetaCloudClient {
         signal: AbortSignal.timeout(15_000)
       });
     } catch {
-      throw new MetaApiError(null, null, true, null, 'Não foi possível conectar à Meta. Verifique a internet e tente novamente.');
+      throw new MetaApiError(null, null, true, null, 'Não foi possível conectar à Meta. Verifique a internet e tente novamente.', { ambiguous: true });
     }
 
     let data: GraphResponse<T> = {};
@@ -112,7 +118,8 @@ export class GraphCloudApiClient implements MetaCloudClient {
         data.error?.error_subcode ?? null,
         data.error?.is_transient === true || response.status === 429 || response.status >= 500,
         retryAfter,
-        friendlyGraphError(code, data.error?.error_user_msg)
+        friendlyGraphError(code, data.error?.error_user_msg),
+        { safeToRetry: response.status === 429 || (response.status >= 500 && Boolean(data.error)) }
       );
     }
     return data;
@@ -140,7 +147,7 @@ export class GraphCloudApiClient implements MetaCloudClient {
       body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', ...payload })
     });
     const message = response.messages?.[0];
-    if (!message?.id) throw new MetaApiError(null, null, false, null, 'A Meta não confirmou o recebimento da mensagem.');
+    if (!message?.id) throw new MetaApiError(null, null, false, null, 'A Meta não confirmou o recebimento da mensagem.', { ambiguous: true });
     return { messageId: message.id, recipientId: response.contacts?.[0]?.wa_id };
   }
 

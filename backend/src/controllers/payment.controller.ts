@@ -5,6 +5,7 @@ import { paymentService } from '../services/payment.service.js';
 const markPaidSchema = z.object({
   amount: z.number().nullable().optional(),
   paidAt: z.string().or(z.date()).optional(),
+  dueDateReference: z.string().or(z.date()).optional(),
   notes: z.string().nullable().optional()
 });
 
