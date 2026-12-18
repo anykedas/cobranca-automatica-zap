@@ -11,7 +11,7 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 | 0 | Aprovado | Branch e checkpoint `b5e8c35`; backup verificado; baseline Node 22 aprovada |
 | 1 | Aprovado | Schema e migration commit `8446343`; criptografia efetiva de segredos segue na etapa 2 |
 | 2 | Aprovado | Cliente API, mock, AES-GCM, templates, migrations e 12/12 testes; commit `6928100` |
-| 3 | Pendente | Webhook assinado, idempotência, mídia e nenhum auto reply |
+| 3 | Aprovado | Webhook e mídia commit `b385575`; 15/15 testes integrados, migrações vazia/legada sem drift |
 | 4 | Pendente | Scheduler D-1/D+1 e concorrência em simulação |
 | 5 | Pendente | API, sessões, permissões, migração e backup |
 | 6 | Pendente | Configuração Meta, painel, conversas e exportação/importação |
@@ -48,6 +48,14 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 - Templates pt_BR propostos em `docs/whatsapp/templates.md`, iniciam não aprovados. Política atual [da Meta](https://business.whatsapp.com/policy) lista cobrança de dívidas entre atividades proibidas; nenhum template pode habilitar cobrança real até haver esclarecimento oficial de elegibilidade. Versão Graph fixada em `v26.0`, lançada pela Meta em julho de 2026, [changelog oficial](https://developers.facebook.com/docs/graph-api/changelog/versions).
 - No banco descartável PostgreSQL 16, `migrate deploy` aplicou a nova migration em base vazia e legado, `migrate diff` ficou vazio em ambas. `npm run build` passou, `npm test` 12/12, `npm audit` 0 vulnerabilidades. Testes HTTP usam fetch simulado e não contatam a Meta. Cifra testada com chave errada e contexto trocado.
 - Commit `6928100`. Sem envio externo, sem credenciais reais e sem alteração de produção.
+
+## Etapa 3 · 18/12/2026
+
+- Webhook montado antes dos parsers JSON e do logger Express. `GET /webhooks/whatsapp` compara o token criptografado em tempo constante. `POST /webhooks/whatsapp` calcula HMAC SHA-256 nos bytes originais, valida o número da conta e responde 200 somente depois de persistir o evento. Eventos de outras contas são ignorados sem efeitos. Nginx deixa de registrar URL/query do webhook.
+- Worker interno busca eventos com lease e retentativa limitada; mensagens e itens são idempotentes por `wamid`, o alerta por dispositivo é único e a automação não gera resposta. Status de saída avançam sem regressão. Mídia usa allowlist de tipos, limite de 8 MiB, nome aleatório, volume separado e permissões restritas.
+- Integração HTTP real contra Express em PostgreSQL descartável `webhook_test`: challenge correto/incorreto, assinatura inválida, POST assinado, evento duplicado, worker, contagem de não lidas, um push, status read/delivered/sent e mídia mock de 3 bytes. Resultado: `npm test` 15/15, build backend passou, `npm audit` 0 vulnerabilidades.
+- Migration `20261218030000_media_jobs` aplicada em `empty_test_v2` e `legacy_test_v3`; `prisma migrate diff` sem diferenças nas duas. `docker compose config --quiet`, `nginx -t` e `git diff --check` passaram. Testes não fizeram chamadas à Meta.
+- Commit de código `b385575`. Sem alteração de produção ou envio real. Ainda não há API de leitura da mídia; prevista na etapa 5.
 ## Dependências externas e riscos observados
 
 - Contagem identificada no banco não comprova todos os contatos guardados no aparelho 2. A origem de contatos novos deve permanecer UNKNOWN até classificação explícita.
