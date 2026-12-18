@@ -12,7 +12,7 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 | 1 | Aprovado | Schema e migration commit `8446343`; criptografia efetiva de segredos segue na etapa 2 |
 | 2 | Aprovado | Cliente API, mock, AES-GCM, templates, migrations e 12/12 testes; commit `6928100` |
 | 3 | Aprovado | Webhook e mídia commit `b385575`; 15/15 testes integrados, migrações vazia/legada sem drift |
-| 4 | Pendente | Scheduler D-1/D+1 e concorrência em simulação |
+| 4 | Aprovado | Scheduler e outbox commit `9763a89`; cenários de simulação e worker injetado passaram |
 | 5 | Pendente | API, sessões, permissões, migração e backup |
 | 6 | Pendente | Configuração Meta, painel, conversas e exportação/importação |
 | 7 | Pendente | APK assinado, alertas e instalação |
@@ -56,6 +56,15 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 - Integração HTTP real contra Express em PostgreSQL descartável `webhook_test`: challenge correto/incorreto, assinatura inválida, POST assinado, evento duplicado, worker, contagem de não lidas, um push, status read/delivered/sent e mídia mock de 3 bytes. Resultado: `npm test` 15/15, build backend passou, `npm audit` 0 vulnerabilidades.
 - Migration `20261218030000_media_jobs` aplicada em `empty_test_v2` e `legacy_test_v3`; `prisma migrate diff` sem diferenças nas duas. `docker compose config --quiet`, `nginx -t` e `git diff --check` passaram. Testes não fizeram chamadas à Meta.
 - Commit de código `b385575`. Sem alteração de produção ou envio real. Ainda não há API de leitura da mídia; prevista na etapa 5.
+
+## Etapa 4 · 18/12/2026
+
+- `billing-dispatch.service.ts` agenda somente D-1 e D+1 com datas civis de São Paulo, faixa 09:00–23:59, recuperação no boot e lock advisory no PostgreSQL. A rotina `OFF` não cria itens; `SIMULATION` grava candidatos e motivo, sem criar dispatch; `ACTIVE` exige conta ativa, teste live da versão atual, chave de cifra e template pt_BR aprovado. Worker de outbox usa `FOR UPDATE SKIP LOCKED`, lease e revalidação imediatamente antes do envio.
+- Elegibilidade exige cliente ACTIVE e canal OFFICIAL, número válido e exclusivo, opt-in registrado e ausência de opt-out/pagamento do ciclo. Exige valor e parâmetros completos; D+1 exige chave Pix e link. Nenhuma regra considera manual ou número 2 sem migração individual.
+- Retentativa limita a três tentativas somente quando a resposta confirma rejeição transitória. Timeout/resultado ambíguo e lease vencido viram `UNKNOWN`, sem reenvio cego. Status não usa janela fora do horário. Mensagem e dispatch ligam pelo ID único. Baixa de pagamento agora trava cliente, compara referência opcional, bloqueia ciclo já pago, avança vencimento uma vez e cancela fila pendente; baixa durante `SENDING` fica sinalizada para conferência.
+- PostgreSQL descartável `dispatch_test`: calendário inclui troca de mês/ano, fevereiro comum/bissexto, 08:59/09:00/23:59/00:00; simulação validou D-1, D+1, pago, opt-out, sem consentimento, canal manual e telefone duplicado, com zero dispatch real. Worker com cliente HTTP injetado verificou sucesso mock, retry seguro, timeout ambíguo e ausência de reenvio. Duas baixas concorrentes na mesma referência produziram um pagamento e um avanço de vencimento.
+- O primeiro ensaio encontrou incompatibilidade de tipos no lock advisory (`bigint`/`integer`); SQL foi corrigido e a execução inteira repetida com sucesso. `npm test`: 19 passaram e um teste de webhook foi pulado por não ser o banco de webhook; o webhook já passou separado 15/15 na etapa 3. Build passou e auditoria encontrou 0 vulnerabilidades.
+- Commit de código `9763a89`. Nenhuma mensagem foi enviada à Meta e produção segue inalterada; os testes do outbox usaram cliente injetado na base fictícia.
 ## Dependências externas e riscos observados
 
 - Contagem identificada no banco não comprova todos os contatos guardados no aparelho 2. A origem de contatos novos deve permanecer UNKNOWN até classificação explícita.
