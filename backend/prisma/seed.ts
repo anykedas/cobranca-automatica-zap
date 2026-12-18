@@ -7,8 +7,8 @@ async function main() {
   const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const adminPassword = process.env.ADMIN_PASSWORD || '';
 
-  if (!adminEmail || adminPassword.length < 20) {
-    throw new Error('ADMIN_EMAIL e ADMIN_PASSWORD forte (mínimo 20 caracteres) são obrigatórios.');
+  if (!adminEmail) {
+    throw new Error('ADMIN_EMAIL é obrigatório.');
   }
 
   const existingAdmin = await prisma.user.findUnique({
@@ -16,6 +16,9 @@ async function main() {
   });
 
   if (!existingAdmin) {
+    if (adminPassword.length < 20) {
+      throw new Error('ADMIN_PASSWORD forte (mínimo 20 caracteres) é obrigatório para criar o administrador inicial.');
+    }
     const passwordHash = await bcrypt.hash(adminPassword, 12);
     await prisma.user.create({
       data: {
