@@ -10,7 +10,7 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 |---|---|---|
 | 0 | Aprovado | Branch e checkpoint `b5e8c35`; backup verificado; baseline Node 22 aprovada |
 | 1 | Aprovado | Schema e migration commit `8446343`; criptografia efetiva de segredos segue na etapa 2 |
-| 2 | Pendente | Cliente Cloud API, mock, templates e segurança |
+| 2 | Aprovado | Cliente API, mock, AES-GCM, templates, migrations e 12/12 testes; commit `6928100` |
 | 3 | Pendente | Webhook assinado, idempotência, mídia e nenhum auto reply |
 | 4 | Pendente | Scheduler D-1/D+1 e concorrência em simulação |
 | 5 | Pendente | API, sessões, permissões, migração e backup |
@@ -40,6 +40,14 @@ Para cada etapa, manter testes, comandos, resultados reais, correções, caminho
 - Commit da etapa 1 `8446343`. Depois da migration/schema/seed, `npx prisma generate`, `npm run build` e `npm test` passaram (5/5). O teste de dados reais permaneceu agregado.
 - Divergência de inventário a resolver na importação: produção tem 99 clientes associados à instância com maior contagem, 22 à segunda e 1 sem instância. A referência do plano diz cerca de 80 contatos no número 2. Não foram fabricados os 58 registros possivelmente ausentes. O app precisa permitir importar contatos do aparelho/arquivo com revisão de origem.
 
+## Etapa 2 · 18/12/2026
+
+- Cliente Graph Cloud API em `backend/src/services/meta/cloud-api.client.ts`: teste de conexão faz somente GET para número e modelos; envio tipado de template/texto, upload, marcar lido e download autenticado. Timeout, hosts de mídia permitidos, redirecionamento bloqueado e teto de 8 MiB. Erros traduzidos sem guardar mensagem bruta. Metadata de retry fica disponível para a fila.
+- `MockMetaCloudApiClient` não usa rede. Teste em modo mock é marcado como simulado e não preenche `testedVersion`, então não libera ativação real.
+- Segredos usam AES-256-GCM com nonce aleatório de 96 bits, tag, AAD por conta/campo e chave Base64 de 32 bytes fornecida pelo servidor. Há versão atual e anterior durante rotação. Configuração pública retorna apenas máscara. Adicionada migration `20261218020000_meta_test_transport` para não confundir teste mock e live.
+- Templates pt_BR propostos em `docs/whatsapp/templates.md`, iniciam não aprovados. Política atual [da Meta](https://business.whatsapp.com/policy) lista cobrança de dívidas entre atividades proibidas; nenhum template pode habilitar cobrança real até haver esclarecimento oficial de elegibilidade. Versão Graph fixada em `v26.0`, lançada pela Meta em julho de 2026, [changelog oficial](https://developers.facebook.com/docs/graph-api/changelog/versions).
+- No banco descartável PostgreSQL 16, `migrate deploy` aplicou a nova migration em base vazia e legado, `migrate diff` ficou vazio em ambas. `npm run build` passou, `npm test` 12/12, `npm audit` 0 vulnerabilidades. Testes HTTP usam fetch simulado e não contatam a Meta. Cifra testada com chave errada e contexto trocado.
+- Commit `6928100`. Sem envio externo, sem credenciais reais e sem alteração de produção.
 ## Dependências externas e riscos observados
 
 - Contagem identificada no banco não comprova todos os contatos guardados no aparelho 2. A origem de contatos novos deve permanecer UNKNOWN até classificação explícita.
