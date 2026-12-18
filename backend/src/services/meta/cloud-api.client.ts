@@ -15,6 +15,9 @@ export interface MetaConnectionResult {
   displayNumber: string | null;
   verifiedName: string | null;
   templates: Array<{ name: string; language: string; status: string; category: string }>;
+  associated: boolean;
+  registered: boolean;
+  numberStatus: string | null;
 }
 
 export interface MetaMediaDetails {
@@ -47,6 +50,7 @@ export interface MetaCloudClient {
   testConnection(phoneNumberId: string, wabaId: string): Promise<MetaConnectionResult>;
   sendTemplate(phoneNumberId: string, to: string, name: string, language: string, components?: MetaTemplateComponent[]): Promise<MetaSendResult>;
   sendText(phoneNumberId: string, to: string, text: string): Promise<MetaSendResult>;
+  sendMedia(phoneNumberId: string, to: string, mediaId: string, mimeType: string, caption?: string): Promise<MetaSendResult>;
   uploadMedia(phoneNumberId: string, mimeType: string, bytes: Uint8Array, fileName: string): Promise<{ mediaId: string }>;
   markAsRead(phoneNumberId: string, messageId: string): Promise<void>;
   getMediaDetails(mediaId: string): Promise<MetaMediaDetails>;
@@ -67,7 +71,10 @@ interface GraphResponse<T> {
   name?: string;
   language?: string;
   status?: string;
+  code_verification_status?: string;
+  platform_type?: string;
   category?: string;
+  paging?: { cursors?: { after?: string }; next?: string };
 }
 
 function friendlyGraphError(code: number | null, userMessage?: string): string {
@@ -126,15 +133,38 @@ export class GraphCloudApiClient implements MetaCloudClient {
   }
 
   async testConnection(phoneNumberId: string, wabaId: string): Promise<MetaConnectionResult> {
-    const number = await this.request<never>(`${encodeURIComponent(phoneNumberId)}?fields=id,display_phone_number,verified_name`);
-    const query = new URLSearchParams({ fields: 'name,language,status,category', limit: '100' });
-    const templates = await this.request<Array<{ name: string; language: string; status: string; category: string }>>(
-      `${encodeURIComponent(wabaId)}/message_templates?${query.toString()}`
+    const number = await this.request<never>(`${encodeURIComponent(phoneNumberId)}?fields=id,display_phone_number,verified_name,status,code_verification_status,platform_type`);
+    const phoneQuery = new URLSearchParams({ fields: 'id,display_phone_number,verified_name,status', limit: '100' });
+    let phonePage = await this.request<Array<{ id: string; display_phone_number?: string; verified_name?: string; status?: string }>>(`${encodeURIComponent(wabaId)}/phone_numbers?${phoneQuery}`);
+    let associated = false;
+    for (let page = 0; page < 20 && phonePage.data; page++) {
+      if (phonePage.data.some((item) => item.id === phoneNumberId)) associated = true;
+      const after = phonePage.paging?.cursors?.after;
+      if (!after || associated) break;
+      const nextQuery = new URLSearchParams({ fields: 'id,display_phone_number,verified_name,status', limit: '100', after });
+      phonePage = await this.request(`${encodeURIComponent(wabaId)}/phone_numbers?${nextQuery}`);
+    }
+    if (!associated) throw new MetaApiError(100, null, false, null, 'O ID do número informado não está associado à WABA selecionada. Confira os dois IDs no Gerenciador do WhatsApp.');
+    await this.request(`${encodeURIComponent(phoneNumberId)}/whatsapp_business_profile`);
+
+    const templateMap = new Map<string, { name: string; language: string; status: string; category: string }>();
+    let templatePage = await this.request<Array<{ name: string; language: string; status: string; category: string }>>(
+      `${encodeURIComponent(wabaId)}/message_templates?${new URLSearchParams({ fields: 'name,language,status,category', limit: '100' })}`
     );
+    for (let page = 0; page < 20 && templatePage.data; page++) {
+      templatePage.data.forEach((item) => templateMap.set(`${item.name}:${item.language}`, item));
+      const after = templatePage.paging?.cursors?.after;
+      if (!after) break;
+      const nextQuery = new URLSearchParams({ fields: 'name,language,status,category', limit: '100', after });
+      templatePage = await this.request(`${encodeURIComponent(wabaId)}/message_templates?${nextQuery}`);
+    }
     return {
       displayNumber: number.display_phone_number ?? null,
       verifiedName: number.verified_name ?? null,
-      templates: (templates.data || []).map((item) => ({
+      associated,
+      registered: true,
+      numberStatus: number.status ?? null,
+      templates: [...templateMap.values()].map((item) => ({
         name: item.name, language: item.language, status: item.status, category: item.category
       }))
     };
@@ -159,6 +189,17 @@ export class GraphCloudApiClient implements MetaCloudClient {
 
   sendText(phoneNumberId: string, to: string, text: string) {
     return this.send(phoneNumberId, { to, type: 'text', text: { preview_url: false, body: text } });
+  }
+
+  sendMedia(phoneNumberId: string, to: string, mediaId: string, mimeType: string, caption?: string) {
+    const type = mimeType.startsWith('image/') ? 'image'
+      : mimeType.startsWith('video/') ? 'video'
+        : mimeType.startsWith('audio/') ? 'audio'
+          : mimeType === 'application/pdf' || mimeType === 'text/plain' ? 'document' : null;
+    if (!type) throw new Error('Tipo de arquivo não permitido para envio.');
+    const content: Record<string, unknown> = { id: mediaId };
+    if (caption && (type === 'image' || type === 'video' || type === 'document')) content.caption = caption;
+    return this.send(phoneNumberId, { to, type, [type]: content });
   }
 
   async uploadMedia(phoneNumberId: string, mimeType: string, bytes: Uint8Array, fileName: string): Promise<{ mediaId: string }> {
@@ -234,7 +275,7 @@ export class MockMetaCloudApiClient implements MetaCloudClient {
 
   async testConnection(): Promise<MetaConnectionResult> {
     this.calls.push({ operation: 'testConnection' });
-    return { displayNumber: '+55 11 99999-0000', verifiedName: 'Conta de teste', templates: [] };
+    return { displayNumber: '+55 11 99999-0000', verifiedName: 'Conta de teste', templates: [], associated: true, registered: true, numberStatus: 'CONNECTED' };
   }
 
   async sendTemplate(_id: string, to: string, name: string, language: string, components: MetaTemplateComponent[] = []) {
@@ -244,6 +285,11 @@ export class MockMetaCloudApiClient implements MetaCloudClient {
 
   async sendText(_id: string, to: string, text: string) {
     this.calls.push({ operation: 'sendText', payload: { to, text } });
+    return { messageId: `wamid.mock.${randomUUID()}`, recipientId: to };
+  }
+
+  async sendMedia(_id: string, to: string, mediaId: string, mimeType: string, caption?: string) {
+    this.calls.push({ operation: 'sendMedia', payload: { to, mediaId, mimeType, caption } });
     return { messageId: `wamid.mock.${randomUUID()}`, recipientId: to };
   }
 

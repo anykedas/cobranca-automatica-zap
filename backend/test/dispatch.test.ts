@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DispatchType, MetaSecretType, Prisma, SchedulerMode } from '@prisma/client';
-import { prisma } from '../src/config/index.js';
+import { config, prisma } from '../src/config/index.js';
 import { PaymentService } from '../src/services/payment.service.js';
 import {
   businessDateKey, dispatchStageFor, isSchedulerWindow, normalizeDispatchPhone,
@@ -127,9 +127,25 @@ test('outbox revalida e usa só o cliente Meta injetado em fixture', async (t) =
     t.skip('Defina RUN_DISPATCH_INTEGRATION=true e use a base descartável dispatch_test.');
     return;
   }
+  const priorBillingEligibility = config.metaBillingEligible;
+  config.metaBillingEligible = true;
   const account = await prisma.whatsAppAccount.create({ data: {
     scope: 'ONE', alias: 'Fixture outbox', phoneNumberId: 'fixture-phone-id', wabaId: 'fixture-waba-id', active: true
   } });
+  t.after(async () => {
+    const dispatchIds = (await prisma.billingDispatch.findMany({ where: { accountId: account.id }, select: { id: true } })).map((item) => item.id);
+    const messages = await prisma.officialMessage.findMany({ where: { dispatchId: { in: dispatchIds } }, select: { id: true, conversationId: true } });
+    await prisma.pushJob.deleteMany({ where: { messageId: { in: messages.map((item) => item.id) } } });
+    await prisma.officialMessage.deleteMany({ where: { id: { in: messages.map((item) => item.id) } } });
+    await prisma.conversation.deleteMany({ where: { id: { in: messages.map((item) => item.conversationId) } } });
+    await prisma.billingDispatch.deleteMany({ where: { id: { in: dispatchIds } } });
+    await prisma.customer.deleteMany({ where: { name: { in: ['Envio mock', 'Retentativa mock', 'Ambíguo mock'] } } });
+    await prisma.metaSecret.deleteMany({ where: { accountId: account.id } });
+    await prisma.metaConfig.deleteMany({ where: { accountId: account.id } });
+    await prisma.whatsAppAccount.delete({ where: { id: account.id } });
+    config.metaBillingEligible = priorBillingEligibility;
+    await prisma.$disconnect();
+  });
   const templates = structuredClone(DEFAULT_META_TEMPLATES);
   templates.lembrete_vencimento.approved = true;
   await prisma.metaConfig.create({ data: {
@@ -149,9 +165,10 @@ test('outbox revalida e usa só o cliente Meta injetado em fixture', async (t) =
   } });
   let sentCalls = 0;
   const mockClient: MetaCloudClient = {
-    async testConnection() { return { displayNumber: null, verifiedName: null, templates: [] }; },
+    async testConnection() { return { displayNumber: null, verifiedName: null, templates: [], associated: true, registered: true, numberStatus: 'CONNECTED' }; },
     async sendTemplate() { sentCalls++; return { messageId: 'wamid.mock.billing-test' }; },
     async sendText() { throw new Error('não esperado'); },
+    async sendMedia() { throw new Error('não esperado'); },
     async uploadMedia() { throw new Error('não esperado'); },
     async markAsRead() {},
     async getMediaDetails() { throw new Error('não esperado'); },
@@ -201,17 +218,4 @@ test('outbox revalida e usa só o cliente Meta injetado em fixture', async (t) =
   assert.equal(await processNextBillingDispatch(prisma, now, () => ambiguousClient), 'unknown');
   assert.equal((await prisma.billingDispatch.findUniqueOrThrow({ where: { id: unknownDispatch.id } })).status, 'UNKNOWN');
 
-  t.after(async () => {
-    const dispatchIds = [dispatch.id, retryDispatch.id, unknownDispatch.id];
-    const messages = await prisma.officialMessage.findMany({ where: { dispatchId: { in: dispatchIds } }, select: { id: true, conversationId: true } });
-    await prisma.pushJob.deleteMany({ where: { messageId: { in: messages.map((item) => item.id) } } });
-    await prisma.officialMessage.deleteMany({ where: { id: { in: messages.map((item) => item.id) } } });
-    await prisma.conversation.deleteMany({ where: { id: { in: messages.map((item) => item.conversationId) } } });
-    await prisma.billingDispatch.deleteMany({ where: { id: { in: dispatchIds } } });
-    await prisma.customer.deleteMany({ where: { id: { in: [customer.id, second.id, third.id] } } });
-    await prisma.metaSecret.deleteMany({ where: { accountId: account.id } });
-    await prisma.metaConfig.delete({ where: { accountId: account.id } });
-    await prisma.whatsAppAccount.delete({ where: { id: account.id } });
-    await prisma.$disconnect();
-  });
 });

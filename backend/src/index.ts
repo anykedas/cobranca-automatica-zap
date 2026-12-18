@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { config, prisma } from './config/index.js';
 import { processPendingMediaJobs, processPendingWebhookEvents } from './services/meta/webhook.service.js';
 import { isSchedulerWindow, processNextBillingDispatch, runBillingScheduler, saoPauloDateKey, saoPauloHour } from './services/billing-dispatch.service.js';
+import { processNextPushJob } from './services/push.service.js';
 
 const app = createApp();
 const server = app.listen(config.port, '0.0.0.0', () => {
@@ -11,6 +12,7 @@ const server = app.listen(config.port, '0.0.0.0', () => {
 let webhookWorkerBusy = false;
 let mediaWorkerBusy = false;
 let billingWorkerBusy = false;
+let pushWorkerBusy = false;
 let schedulerLastWindow = '';
 const activeWorkers = new Set<Promise<void>>();
 
@@ -62,12 +64,24 @@ const billingOutboxWorker = setInterval(() => {
 }, 5_000);
 billingOutboxWorker.unref();
 
+const pushWorker = setInterval(() => {
+  if (pushWorkerBusy) return;
+  pushWorkerBusy = true;
+  const work = processNextPushJob()
+    .then(() => undefined)
+    .catch((error: unknown) => console.error('[Push] Worker interrompido.', error instanceof Error ? error.name : 'erro interno'))
+    .finally(() => { pushWorkerBusy = false; activeWorkers.delete(work); });
+  activeWorkers.add(work);
+}, 3_000);
+pushWorker.unref();
+
 async function gracefulShutdown(signal: string) {
   console.log(`Sinal de parada recebido (${signal}). Encerrando...`);
   clearInterval(webhookWorker);
   clearInterval(mediaWorker);
   clearInterval(schedulerWorker);
   clearInterval(billingOutboxWorker);
+  clearInterval(pushWorker);
   server.close(async () => {
     await Promise.allSettled([...activeWorkers]);
     await prisma.$disconnect();

@@ -9,6 +9,7 @@ import { createApp } from '../src/app.js';
 import { MetaSecretType } from '@prisma/client';
 import { prisma } from '../src/config/index.js';
 import { encryptMetaSecret } from '../src/services/meta/encryption.service.js';
+import { processNextPushJob, setFcmSenderForTests } from '../src/services/push.service.js';
 import {
   acceptSignedWebhook,
   processWebhookEvent,
@@ -64,6 +65,7 @@ test('verifica challenge usando somente o token guardado e mantém o valor fora 
   });
 
   t.after(async () => {
+    setFcmSenderForTests(null);
     await prisma.pushJob.deleteMany({ where: { device: { token: 'fcm-test-webhook-token' } } });
     await prisma.officialMessage.deleteMany({ where: { conversation: { accountId: account.id } } });
     await prisma.webhookEvent.deleteMany({ where: { accountId: account.id } });
@@ -134,6 +136,16 @@ test('verifica challenge usando somente o token guardado e mantém o valor fora 
   assert.equal(inboundMessages.length, 1);
   assert.equal(inboundMessages[0].body, 'Olá');
   assert.equal(await prisma.pushJob.count({ where: { messageId: inboundMessages[0].id } }), 1);
+  setFcmSenderForTests(async (payload) => {
+    assert.equal(payload.title, 'Nova resposta no WhatsApp');
+    assert.equal(payload.body, 'Abra o app para consultar e responder.');
+    assert.deepEqual(Object.keys(payload.data).sort(), ['conversationId', 'messageId', 'type']);
+    assert.doesNotMatch(JSON.stringify(payload), /5511999990000|Olá/);
+    return { ok: true };
+  });
+  assert.equal(await processNextPushJob(), true);
+  const pushJob = await prisma.pushJob.findFirstOrThrow({ where: { messageId: inboundMessages[0].id } });
+  assert.equal(pushJob.status, 'SENT');
 
   const outbound = await prisma.officialMessage.create({
     data: {

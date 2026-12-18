@@ -71,6 +71,7 @@ export async function verifyWebhookChallenge(mode: unknown, token: unknown, chal
   if (mode !== 'subscribe' || typeof token !== 'string' || typeof challenge !== 'string') return null;
   const configured = await readSecret(MetaSecretType.VERIFY_TOKEN);
   if (!configured || !timingSafeStringEqual(token, configured.value)) return null;
+  await prisma.metaConfig.updateMany({ where: { accountId: configured.account.id }, data: { webhookVerifiedAt: new Date() } });
   return challenge;
 }
 
@@ -208,6 +209,14 @@ async function applyMessageStatus(db: Prisma.TransactionClient, eventId: string,
       if (!conversation?.lastMessageAt || conversation.lastMessageAt < time) {
         await db.conversation.update({ where: { id: message.conversationId }, data: { lastMessageAt: time } });
       }
+    }
+    const migration = await db.customerMigration.findUnique({ where: { messageId: message.id }, select: { id: true, customerId: true, status: true } });
+    if (migration && (status === 'DELIVERED' || status === 'READ')) {
+      await db.customerMigration.update({ where: { id: migration.id }, data: { status: 'SENT', completedAt: time, lastError: null } });
+      await db.customer.update({ where: { id: migration.customerId }, data: { channel: 'OFFICIAL', migrationStatus: 'SENT', migratedAt: time } });
+    } else if (migration && status === 'FAILED') {
+      await db.customerMigration.update({ where: { id: migration.id }, data: { status: 'FAILED', completedAt: time, lastError: 'A Meta informou falha na entrega da apresentação.' } });
+      await db.customer.update({ where: { id: migration.customerId }, data: { channel: 'MANUAL', migrationStatus: 'FAILED', migratedAt: null } });
     }
   }
 

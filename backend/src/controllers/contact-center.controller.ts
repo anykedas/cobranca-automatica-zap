@@ -7,7 +7,9 @@ const customerSelection = {
   phone: true,
   dueDate: true,
   status: true,
-  amount: true
+  amount: true,
+  originNumber: true,
+  channel: true
 } as const;
 
 export class ContactCenterController {

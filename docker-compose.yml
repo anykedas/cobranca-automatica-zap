@@ -42,11 +42,13 @@ services:
       MEDIA_STORAGE_DIR: /data/media
       META_GRAPH_VERSION: ${META_GRAPH_VERSION:-v26.0}
       META_TRANSPORT: ${META_TRANSPORT:-live}
+      META_BILLING_ELIGIBLE: ${META_BILLING_ELIGIBLE:-false}
       META_CONFIG_KEY: ${META_CONFIG_KEY:-}
       META_CONFIG_KEY_VERSION: ${META_CONFIG_KEY_VERSION:-1}
       META_CONFIG_KEY_PREVIOUS: ${META_CONFIG_KEY_PREVIOUS:-}
       META_CONFIG_KEY_PREVIOUS_VERSION: ${META_CONFIG_KEY_PREVIOUS_VERSION:-0}
       FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-service-account.json
     depends_on:
       postgres:
         condition: service_healthy
@@ -59,7 +61,7 @@ services:
       - ALL
     volumes:
       - media_store:/data/media
-      - ${GOOGLE_APPLICATION_CREDENTIALS_FILE:-./secrets/firebase-service-account.json}:/run/secrets/firebase-service-account.json:ro
+      - ./secrets:/run/secrets:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 20s

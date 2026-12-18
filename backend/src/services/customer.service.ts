@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../config/index.js';
 import { CustomerStatus, RecurrenceType } from '../types/index.js';
 import { startOfDay, endOfDay, addDays, isBefore } from 'date-fns';
@@ -9,6 +10,8 @@ export interface CustomerFilterParams {
   dueFilter?: 'OVERDUE' | 'TODAY' | 'TOMORROW' | 'UPCOMING_3' | 'UPCOMING_7' | 'ALL';
   contactFilter?: 'AWAITING' | 'SENT_TODAY';
   whatsappId?: string;
+  originNumber?: 'ONE' | 'TWO' | 'UNKNOWN';
+  channel?: 'MANUAL' | 'OFFICIAL';
   page?: number;
   limit?: number;
 }
@@ -23,6 +26,8 @@ export interface CreateCustomerDTO {
   customMessage?: string | null;
   status?: CustomerStatus;
   notes?: string | null;
+  originNumber?: 'ONE' | 'TWO' | 'UNKNOWN';
+  channel?: 'MANUAL' | 'OFFICIAL';
 }
 
 export class CustomerService {
@@ -81,6 +86,8 @@ export class CustomerService {
     if (params.whatsappId) {
       where.whatsappId = params.whatsappId;
     }
+    if (params.originNumber) where.originNumber = params.originNumber;
+    if (params.channel) where.channel = params.channel;
 
     // Filtro de contato manual
     if (params.contactFilter === 'AWAITING') where.messages = { some: { status: 'OPENED' } };
@@ -220,11 +227,17 @@ export class CustomerService {
   }
 
   private escapeCsvCell(value: unknown): string {
-    const str = value === null || value === undefined ? '' : String(value);
-    if (/[;"\n\r]/.test(str)) {
+    let str = value === null || value === undefined ? '' : String(value);
+    if (/^[\s]*[=+@-]/.test(str)) str = `'${str}`;
+    if (/[;"\n\r]/.test(str) || /^\s|\s$/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }
     return str;
+  }
+
+  private escapePhoneCsvCell(value: unknown): string {
+    const text = value === null || value === undefined ? '' : String(value);
+    return this.escapeCsvCell(text ? `'${text}` : text);
   }
 
   private parseCsvRecords(content: string, delimiter: string): string[][] {
@@ -345,11 +358,13 @@ export class CustomerService {
     const hasExplicitPhone = normalizedKeys.some((k) => ['telefone', 'phone', 'celular', 'numero'].includes(k));
 
     const headerMap: Record<string, string> = {
+      id: 'id',
       nome: 'name',
       name: 'name',
       cliente: 'name',
       telefone: 'phone',
       phone: 'phone',
+      telefone_normalizado: 'normalizedPhone',
       celular: 'phone',
       numero: 'phone',
       whatsapp: hasExplicitPhone ? 'whatsappName' : 'phone',
@@ -377,7 +392,23 @@ export class CustomerService {
       mensagem: 'customMessage',
       observacoes: 'notes',
       notes: 'notes',
-      obs: 'notes'
+      obs: 'notes',
+      origem_numero: 'originNumber',
+      originnumber: 'originNumber',
+      canal: 'channel',
+      channel: 'channel',
+      status_migracao: 'migrationStatus',
+      migrationstatus: 'migrationStatus',
+      migrado_em: 'migratedAt',
+      migratedat: 'migratedAt',
+      opt_in_em: 'optInAt',
+      optinat: 'optInAt',
+      origem_opt_in: 'optInSource',
+      optinsource: 'optInSource',
+      opt_out_em: 'optOutAt',
+      optoutat: 'optOutAt',
+      origem_opt_out: 'optOutSource',
+      optoutsource: 'optOutSource'
     };
 
     const mappedHeaders = normalizedKeys.map((key) => headerMap[key] || key);
@@ -386,7 +417,8 @@ export class CustomerService {
       const row: Record<string, any> = {};
       mappedHeaders.forEach((field, idx) => {
         if (values[idx] !== undefined && values[idx] !== '') {
-          row[field] = values[idx];
+          const csvValue = values[idx];
+          row[field] = (field === 'phone' || field === 'normalizedPhone') && /^'(?=[+\d])/.test(csvValue) ? csvValue.slice(1) : csvValue;
         }
       });
       return row;
@@ -409,13 +441,17 @@ export class CustomerService {
       data: {
         name: data.name.trim(),
         phone: cleanPhone,
+        normalizedPhone: cleanPhone,
         dueDate,
         recurrence: data.recurrence || 'MENSAL',
         amount: data.amount ? Number(data.amount) : null,
         whatsappId: data.whatsappId || null,
         customMessage: data.customMessage?.trim() || null,
         status: data.status || 'ACTIVE',
-        notes: data.notes?.trim() || null
+        notes: data.notes?.trim() || null,
+        originNumber: data.originNumber || 'UNKNOWN',
+        channel: 'MANUAL',
+        migrationStatus: 'NOT_MIGRATED'
       },
       include: {
         whatsapp: {
@@ -436,24 +472,54 @@ export class CustomerService {
 
     const cleanPhone = data.phone ? this.normalizePhone(data.phone) : existing.phone;
 
-    return await prisma.customer.update({
-      where: { id },
-      data: {
+    return await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "customers" WHERE "id" = ${id} FOR UPDATE`;
+      const current = await tx.customer.findUnique({ where: { id } });
+      if (!current) throw new Error('Cliente não encontrado para atualização.');
+      const updated = await tx.customer.update({
+        where: { id },
+        data: {
         ...(data.name ? { name: data.name.trim() } : {}),
         ...(data.phone ? { phone: cleanPhone } : {}),
+        ...(data.phone ? { normalizedPhone: cleanPhone } : {}),
         ...(data.dueDate ? { dueDate: normalizeDateToNoonUtc(data.dueDate) } : {}),
         ...(data.recurrence ? { recurrence: data.recurrence } : {}),
         ...(data.amount !== undefined ? { amount: data.amount ? Number(data.amount) : null } : {}),
         ...(data.whatsappId ? { whatsappId: data.whatsappId } : {}),
         ...(data.customMessage !== undefined ? { customMessage: data.customMessage?.trim() || null } : {}),
         ...(data.status ? { status: data.status } : {}),
-        ...(data.notes !== undefined ? { notes: data.notes?.trim() || null } : {})
-      },
-      include: {
-        whatsapp: {
-          select: { id: true, name: true, status: true, phone: true }
-        }
+        ...(data.notes !== undefined ? { notes: data.notes?.trim() || null } : {}),
+        ...(data.originNumber ? { originNumber: data.originNumber } : {}),
+        ...(data.channel === 'MANUAL' ? { channel: 'MANUAL', migrationStatus: 'NOT_MIGRATED', migratedAt: null } : {})
+        },
+        include: { whatsapp: { select: { id: true, name: true, status: true, phone: true } } }
+      });
+      const invalidatesQueue = Boolean(data.phone || data.dueDate || data.status === 'INACTIVE' || data.channel === 'MANUAL');
+      if (invalidatesQueue) await tx.billingDispatch.updateMany({
+        where: { customerId: id, status: 'QUEUED' },
+        data: { status: 'FAILED', lastErrorCode: 'CUSTOMER_CHANGED', lastError: 'Cadastro alterado antes do envio; revise o próximo ciclo.' }
+      });
+      return updated;
+    });
+  }
+
+  async setConsent(id: string, action: 'OPT_IN' | 'OPT_OUT', source: string) {
+    const cleanSource = source.trim().slice(0, 120);
+    if (!cleanSource) throw new Error('Informe como o consentimento foi registrado.');
+    return prisma.$transaction(async (tx) => {
+      const customer = await tx.customer.findUnique({ where: { id } });
+      if (!customer) throw new Error('Cliente não encontrado.');
+      if (action === 'OPT_IN') {
+        const updated = await tx.customer.update({ where: { id }, data: { optInAt: new Date(), optInSource: cleanSource, optOutAt: null, optOutSource: null } });
+        return updated;
       }
+      const now = new Date();
+      const updated = await tx.customer.update({ where: { id }, data: { optOutAt: now, optOutSource: cleanSource } });
+      await tx.billingDispatch.updateMany({
+        where: { customerId: id, status: 'QUEUED' },
+        data: { status: 'CANCELLED_OPTOUT', lastErrorCode: 'OPT_OUT', lastError: 'Cancelado: cliente registrou opt-out.' }
+      });
+      return updated;
     });
   }
 
@@ -461,9 +527,17 @@ export class CustomerService {
    * Exclui cliente
    */
   async deleteCustomer(id: string) {
-    const existing = await prisma.customer.findUnique({ where: { id } });
+    const existing = await prisma.customer.findUnique({
+      where: { id },
+      include: { _count: { select: { payments: true, messages: true, billingLogs: true, dispatches: true, conversations: true } } }
+    });
     if (!existing) {
       throw new Error('Cliente não encontrado.');
+    }
+    if (Object.values(existing._count).some((value) => value > 0)) {
+      const conflict = new Error('Este contato possui histórico. Marque-o como inativo para preservar os registros.') as Error & { status: number };
+      conflict.status = 409;
+      throw conflict;
     }
 
     return await prisma.customer.delete({
@@ -474,17 +548,8 @@ export class CustomerService {
   /**
    * Exporta backup de contatos/clientes em JSON ou CSV
    */
-  async exportCustomers(params: { format?: 'json' | 'csv'; whatsappId?: string; status?: string }) {
-    const where: any = {};
-    if (params.whatsappId && params.whatsappId !== 'ALL' && params.whatsappId !== 'all') {
-      where.whatsappId = params.whatsappId;
-    }
-    if (params.status && params.status !== 'ALL' && params.status !== 'all') {
-      where.status = params.status;
-    }
-
+  async exportCustomers(params: { format?: 'json' | 'csv' }) {
     const customers = await prisma.customer.findMany({
-      where,
       orderBy: { name: 'asc' },
       include: {
         whatsapp: {
@@ -494,17 +559,27 @@ export class CustomerService {
     });
 
     const formattedContacts = customers.map((c) => ({
+      id: c.id,
       name: c.name,
       phone: c.phone,
-      dueDate: formatDateToBr(c.dueDate),
+      normalizedPhone: c.normalizedPhone,
+      dueDate: `${c.dueDate.getUTCFullYear()}-${String(c.dueDate.getUTCMonth() + 1).padStart(2, '0')}-${String(c.dueDate.getUTCDate()).padStart(2, '0')}`,
       recurrence: c.recurrence,
-      amount: c.amount !== null && c.amount !== undefined ? Number(c.amount) : null,
+      amount: c.amount !== null && c.amount !== undefined ? c.amount.toFixed(2) : null,
       status: c.status,
       whatsappId: c.whatsappId,
       whatsappName: c.whatsapp?.name || '',
       whatsappPhone: c.whatsapp?.phone || '',
       customMessage: c.customMessage || '',
-      notes: c.notes || ''
+      notes: c.notes || '',
+      originNumber: c.originNumber,
+      channel: c.channel,
+      migrationStatus: c.migrationStatus,
+      migratedAt: c.migratedAt?.toISOString() ?? null,
+      optInAt: c.optInAt?.toISOString() ?? null,
+      optInSource: c.optInSource,
+      optOutAt: c.optOutAt?.toISOString() ?? null,
+      optOutSource: c.optOutSource
     }));
 
     const format = params.format === 'csv' ? 'csv' : 'json';
@@ -512,31 +587,51 @@ export class CustomerService {
 
     if (format === 'csv') {
       const headers = [
+        'id',
         'nome',
         'telefone',
+        'telefone_normalizado',
         'vencimento',
         'recorrencia',
         'valor',
         'status',
         'whatsapp_responsavel',
         'whatsapp_id',
+        'origem_numero',
+        'canal',
+        'status_migracao',
+        'migrado_em',
+        'opt_in_em',
+        'origem_opt_in',
+        'opt_out_em',
+        'origem_opt_out',
         'mensagem_personalizada',
         'observacoes'
       ];
       const rows = formattedContacts.map((c) =>
         [
+          c.id,
           c.name,
           c.phone,
+          c.normalizedPhone,
           c.dueDate,
           c.recurrence,
-          c.amount !== null ? c.amount.toFixed(2) : '',
+          c.amount ?? '',
           c.status,
           c.whatsappName,
           c.whatsappId,
+          c.originNumber,
+          c.channel,
+          c.migrationStatus,
+          c.migratedAt,
+          c.optInAt,
+          c.optInSource,
+          c.optOutAt,
+          c.optOutSource,
           c.customMessage,
           c.notes
         ]
-          .map((cell) => this.escapeCsvCell(cell))
+          .map((cell, index) => index === 2 || index === 3 ? this.escapePhoneCsvCell(cell) : this.escapeCsvCell(cell))
           .join(';')
       );
       const csvContent = `\uFEFF${[headers.join(';'), ...rows].join('\r\n')}`;
@@ -549,7 +644,7 @@ export class CustomerService {
     }
 
     const jsonPayload = {
-      version: '1.0',
+      version: '2.0',
       exportedAt: new Date().toISOString(),
       total: formattedContacts.length,
       contacts: formattedContacts
@@ -566,131 +661,158 @@ export class CustomerService {
   /**
    * Importa contatos em lote a partir de JSON ou CSV
    */
-  async importCustomers(params: {
-    rawContent?: string;
-    format?: 'json' | 'csv';
-    contacts?: any[];
-    defaultWhatsappId?: string;
-    assignMode?: 'preserve' | 'override';
-    duplicateMode?: 'skip' | 'update';
-  }) {
+  private async analyzeImport(params: { rawContent?: string; format?: 'json' | 'csv'; contacts?: any[]; duplicateMode?: 'skip' | 'update' }) {
     const rows = this.parseImportRows(params);
-    if (rows.length === 0) {
-      throw new Error('Nenhum contato encontrado no arquivo para importar.');
-    }
-
-    const instances = await prisma.whatsAppInstance.findMany({ orderBy: { createdAt: 'asc' } });
-    const instanceById = new Map(instances.map((i) => [i.id, i]));
-    const instanceByName = new Map(instances.map((i) => [i.name.trim().toLowerCase(), i]));
-    const instanceByPhone = new Map(instances.filter((i) => i.phone).map((i) => [this.normalizePhone(i.phone!), i]));
-    const fallbackInstance = (params.defaultWhatsappId && instanceById.get(params.defaultWhatsappId)) || null;
-
-    const existingCustomers = await prisma.customer.findMany({ select: { id: true, phone: true } });
-    const existingMap = new Map<string, string>();
-    existingCustomers.forEach((c) => existingMap.set(this.normalizePhone(c.phone), c.id));
-
-    const duplicateMode = params.duplicateMode === 'update' ? 'update' : 'skip';
-    const assignMode = params.assignMode === 'override' ? 'override' : 'preserve';
-
-    let created = 0;
-    let updated = 0;
-    let skipped = 0;
-    let failed = 0;
-    const errors: Array<{ row: number; name?: string; reason: string }> = [];
+    if (rows.length === 0) throw new Error('Nenhum contato encontrado no arquivo para importar.');
+    if (rows.length > 20_000) throw new Error('O arquivo excede o limite de 20.000 contatos por operação.');
+    const [instances, existingCustomers] = await Promise.all([
+      prisma.whatsAppInstance.findMany({ orderBy: { createdAt: 'asc' } }),
+      prisma.customer.findMany({ select: { id: true, phone: true, originNumber: true } })
+    ]);
+    const instanceById = new Map(instances.map((instance) => [instance.id, instance]));
+    const instanceByName = new Map(instances.map((instance) => [instance.name.trim().toLowerCase(), instance]));
+    const instanceByPhone = new Map(instances.filter((instance) => instance.phone).map((instance) => [this.normalizePhone(instance.phone!), instance]));
+    const existingById = new Map(existingCustomers.map((customer) => [customer.id, customer]));
+    const seen = new Set<string>();
+    const plans: Array<{ rowNumber: number; row: Record<string, any>; action: 'CREATE' | 'SKIP' | 'UPDATE' | 'CONFLICT' | 'INVALID'; customerId?: string; reason?: string; data?: Record<string, any> }> = [];
 
     for (let index = 0; index < rows.length; index++) {
-      const row = rows[index];
-      const rowNum = index + 1;
-
+      const row = rows[index] || {};
       try {
         const name = String(row.name || '').trim();
-        if (name.length < 2) {
-          throw new Error('Nome inválido ou vazio (mínimo 2 caracteres).');
-        }
-
-        const cleanPhone = this.normalizePhone(row.phone);
-        if (cleanPhone.length < 10) {
-          throw new Error(`Telefone inválido: "${row.phone || ''}"`);
-        }
-
-        let targetWhatsapp: (typeof instances)[number] | null = fallbackInstance;
-        if (assignMode === 'preserve') {
-          const rowWaId = String(row.whatsappId || '').trim();
-          const rowWaName = String(row.whatsappName || '').trim().toLowerCase();
-          const rowWaPhone = row.whatsappPhone ? this.normalizePhone(row.whatsappPhone) : '';
-
-          if (rowWaId && instanceById.has(rowWaId)) {
-            targetWhatsapp = instanceById.get(rowWaId)!;
-          } else if (rowWaName && instanceByName.has(rowWaName)) {
-            targetWhatsapp = instanceByName.get(rowWaName)!;
-          } else if (rowWaPhone && instanceByPhone.has(rowWaPhone)) {
-            targetWhatsapp = instanceByPhone.get(rowWaPhone)!;
-          }
-        }
-
+        if (name.length < 2) throw new Error('Nome inválido ou vazio (mínimo 2 caracteres).');
+        if (row.phone === undefined || String(row.phone).trim() === '') throw new Error('Telefone obrigatório.');
+        const phone = this.normalizePhone(String(row.phone));
+        if (phone.length < 10 || phone.length > 15) throw new Error('Telefone inválido. Revise DDI, DDD e número.');
+        if (row.dueDate === undefined || String(row.dueDate).trim() === '') throw new Error('Vencimento obrigatório.');
         const dueDate = this.parseFlexibleDate(row.dueDate);
-        const recurrence = this.normalizeRecurrence(row.recurrence);
+        const rawRecurrence = String(row.recurrence || 'MENSAL').trim().toUpperCase();
+        if (!['MENSAL', 'TRIMESTRAL', 'SEMESTRAL', 'ANUAL'].includes(rawRecurrence)) throw new Error('Recorrência inválida.');
+        const recurrence = this.normalizeRecurrence(rawRecurrence);
         const amount = this.parseFlexibleAmount(row.amount);
-        const status = this.normalizeStatus(row.status);
-        const customMessage = row.customMessage ? String(row.customMessage).trim() : null;
-        const notes = row.notes ? String(row.notes).trim() : null;
+        if (row.amount !== null && row.amount !== undefined && row.amount !== '' && amount === null) throw new Error('Valor inválido.');
+        const rawStatus = String(row.status || 'ACTIVE').trim().toUpperCase();
+        if (!['ACTIVE', 'INACTIVE', 'ATIVO', 'INATIVO'].includes(rawStatus)) throw new Error('Status inválido.');
+        const status = this.normalizeStatus(rawStatus);
+        const originRaw = String(row.originNumber || row.origin || 'UNKNOWN').trim().toUpperCase();
+        const originNumber = ['ONE', '1', 'NUMERO 1', 'NÚMERO 1'].includes(originRaw) ? 'ONE'
+          : ['TWO', '2', 'NUMERO 2', 'NÚMERO 2', 'NUMERO 2-BACKUP', 'NÚMERO 2-BACKUP'].includes(originRaw) ? 'TWO'
+            : ['UNKNOWN', 'DESCONHECIDO', ''].includes(originRaw) ? 'UNKNOWN' : null;
+        if (!originNumber) throw new Error('Origem inválida. Use ONE, TWO ou UNKNOWN.');
+        const stableId = row.id && /^[A-Za-z0-9_-]{5,64}$/.test(String(row.id)) ? String(row.id) : undefined;
+        const fileKey = `${phone}:${originNumber}`;
+        if (seen.has(fileKey) || (stableId && seen.has(`id:${stableId}`))) throw new Error('Contato duplicado dentro do arquivo. Revise o ID, telefone e origem.');
+        seen.add(fileKey);
+        if (stableId) seen.add(`id:${stableId}`);
 
-        const key = cleanPhone;
-        const existingId = existingMap.get(key);
-
-        if (existingId) {
-          if (duplicateMode === 'skip') {
-            skipped++;
+        let existing = stableId ? existingById.get(stableId) : undefined;
+        if (existing && (this.normalizePhone(existing.phone) !== phone || (originNumber !== 'UNKNOWN' && existing.originNumber !== originNumber))) {
+          plans.push({ rowNumber: index + 1, row, action: 'CONFLICT', reason: 'O ID do backup já existe e aponta para outro telefone ou origem.' });
+          continue;
+        }
+        if (!existing) {
+          const phoneMatches = existingCustomers.filter((customer) => this.normalizePhone(customer.phone) === phone);
+          const originMatches = originNumber === 'UNKNOWN' ? phoneMatches : phoneMatches.filter((customer) => customer.originNumber === originNumber);
+          if (originMatches.length > 1 || (originNumber === 'UNKNOWN' && phoneMatches.length > 1)) {
+            plans.push({ rowNumber: index + 1, row, action: 'CONFLICT', reason: 'Há mais de um contato com este telefone. O sistema não vai mesclar registros ambíguos.' });
             continue;
           }
-          await prisma.customer.update({
-            where: { id: existingId },
-            data: {
-              name,
-              dueDate,
-              recurrence,
-              amount,
-              status,
-              customMessage,
-              notes
-            }
-          });
-          updated++;
-        } else {
-          const createdCust = await prisma.customer.create({
-            data: {
-              name,
-              phone: cleanPhone,
-              dueDate,
-              recurrence,
-              amount,
-              whatsappId: targetWhatsapp?.id ?? null,
-              status,
-              customMessage,
-              notes
-            }
-          });
-          existingMap.set(key, createdCust.id);
-          created++;
+          existing = originMatches[0];
         }
-      } catch (err: any) {
-        failed++;
-        errors.push({
-          row: rowNum,
-          name: row?.name ? String(row.name) : undefined,
-          reason: err.message || 'Erro desconhecido ao processar linha'
-        });
+
+        let whatsappId: string | null = null;
+        const rowWaId = String(row.whatsappId || '').trim();
+        const rowWaName = String(row.whatsappName || '').trim().toLowerCase();
+        const rowWaPhone = row.whatsappPhone ? this.normalizePhone(String(row.whatsappPhone)) : '';
+        if (rowWaId && instanceById.has(rowWaId)) whatsappId = rowWaId;
+        else if (rowWaName && instanceByName.has(rowWaName)) whatsappId = instanceByName.get(rowWaName)!.id;
+        else if (rowWaPhone && instanceByPhone.has(rowWaPhone)) whatsappId = instanceByPhone.get(rowWaPhone)!.id;
+
+        const parsedOptOut = row.optOutAt ? new Date(String(row.optOutAt)) : null;
+        if (parsedOptOut && Number.isNaN(parsedOptOut.getTime())) throw new Error('Data de opt-out inválida.');
+        const data = {
+          ...(stableId && !existing ? { id: stableId } : {}),
+          name, phone, normalizedPhone: phone, dueDate, recurrence, amount, status,
+          whatsappId: existing ? undefined : whatsappId,
+          customMessage: row.customMessage ? String(row.customMessage).trim() : null,
+          notes: row.notes ? String(row.notes).trim() : null,
+          originNumber,
+          channel: 'MANUAL',
+          migrationStatus: 'NOT_MIGRATED',
+          migratedAt: null,
+          optInAt: null,
+          optInSource: null,
+          ...(existing ? {} : { optOutAt: parsedOptOut, optOutSource: parsedOptOut ? String(row.optOutSource || 'backup import').slice(0, 120) : null })
+        };
+        if (!existing) plans.push({ rowNumber: index + 1, row, action: 'CREATE', data });
+        else if (params.duplicateMode === 'update') plans.push({ rowNumber: index + 1, row, action: 'UPDATE', customerId: existing.id, data });
+        else plans.push({ rowNumber: index + 1, row, action: 'SKIP', customerId: existing.id, reason: 'Contato já existe; padrão é manter o cadastro atual.' });
+      } catch (error) {
+        plans.push({ rowNumber: index + 1, row, action: 'INVALID', reason: error instanceof Error ? error.message : 'Dados inválidos.' });
       }
     }
+    return plans;
+  }
 
+  async previewCustomers(params: { rawContent?: string; format?: 'json' | 'csv'; contacts?: any[]; duplicateMode?: 'skip' | 'update' }) {
+    const plans = await this.analyzeImport(params);
     return {
-      totalProcessed: rows.length,
-      created,
-      updated,
-      skipped,
-      failed,
-      errors
+      total: plans.length,
+      create: plans.filter((item) => item.action === 'CREATE').length,
+      skip: plans.filter((item) => item.action === 'SKIP').length,
+      update: plans.filter((item) => item.action === 'UPDATE').length,
+      conflict: plans.filter((item) => item.action === 'CONFLICT').length,
+      invalid: plans.filter((item) => item.action === 'INVALID').length,
+      rows: plans.map(({ rowNumber, row, action, reason, customerId }) => ({ row: rowNumber, id: row.id || null, name: String(row.name || '').slice(0, 120), action, reason: reason || null, customerId: customerId || null }))
     };
+  }
+
+  async importCustomers(params: {
+    rawContent?: string; format?: 'json' | 'csv'; contacts?: any[];
+    duplicateMode?: 'skip' | 'update'; assignMode?: 'preserve' | 'override';
+  }) {
+    const plans = await this.analyzeImport(params);
+    let created = 0; let updated = 0; let skipped = 0; let failed = 0;
+    const errors: Array<{ row: number; name?: string; reason: string }> = [];
+    for (const item of plans) {
+      if (item.action === 'INVALID' || item.action === 'CONFLICT') {
+        failed++;
+        errors.push({ row: item.rowNumber, name: String(item.row.name || '').slice(0, 120), reason: item.reason || 'Conflito de importação.' });
+        continue;
+      }
+      if (item.action === 'SKIP') { skipped++; continue; }
+      try {
+        if (item.action === 'CREATE') {
+          const result = await prisma.$transaction(async (tx) => {
+            const id = item.data!.id as string | undefined;
+            if (id && await tx.customer.findUnique({ where: { id }, select: { id: true } })) return 'skip';
+            const phoneMatches = await tx.customer.findMany({ where: { normalizedPhone: item.data!.normalizedPhone as string }, select: { id: true, originNumber: true } });
+            const sameOrigin = phoneMatches.filter((customer) => customer.originNumber === item.data!.originNumber);
+            if (sameOrigin.length) return 'skip';
+            await tx.customer.create({ data: item.data as Prisma.CustomerUncheckedCreateInput });
+            return 'created';
+          });
+          if (result === 'created') created++; else skipped++;
+        } else if (item.action === 'UPDATE' && item.customerId) {
+          const result = await prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT "id" FROM "customers" WHERE "id" = ${item.customerId} FOR UPDATE`;
+            const current = await tx.customer.findUnique({ where: { id: item.customerId! } });
+            if (!current || current.channel !== 'MANUAL' && item.data!.channel === 'MANUAL') return 'skip';
+            await tx.customer.update({ where: { id: current.id }, data: {
+              name: item.data!.name, phone: item.data!.phone, normalizedPhone: item.data!.normalizedPhone,
+              dueDate: item.data!.dueDate, recurrence: item.data!.recurrence, amount: item.data!.amount,
+              status: item.data!.status, customMessage: item.data!.customMessage, notes: item.data!.notes
+            } });
+            return 'updated';
+          });
+          if (result === 'updated') updated++; else skipped++;
+        }
+      } catch (error) {
+        failed++;
+        errors.push({ row: item.rowNumber, name: String(item.row.name || '').slice(0, 120), reason: error instanceof Error ? error.message : 'Não foi possível importar este contato.' });
+      }
+    }
+    return { totalProcessed: plans.length, created, updated, skipped, failed, errors };
   }
 }
 

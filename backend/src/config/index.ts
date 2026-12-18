@@ -24,6 +24,17 @@ const metaTransport = process.env.META_TRANSPORT || (nodeEnv === 'production' ? 
 if (metaTransport !== 'mock' && metaTransport !== 'live') {
   throw new Error('META_TRANSPORT deve ser mock ou live.');
 }
+const publicBaseUrl = process.env.PUBLIC_BASE_URL || '';
+if (publicBaseUrl) {
+  try {
+    const publicUrl = new URL(publicBaseUrl);
+    if ((nodeEnv === 'production' && publicUrl.protocol !== 'https:') || publicUrl.username || publicUrl.password || publicUrl.search || publicUrl.hash) {
+      throw new Error();
+    }
+  } catch {
+    throw new Error('PUBLIC_BASE_URL deve ser uma URL pública válida e HTTPS em produção.');
+  }
+}
 
 export const config = {
   port: Number.parseInt(process.env.PORT || '4000', 10),
@@ -32,6 +43,10 @@ export const config = {
   corsOrigins,
   metaGraphVersion,
   metaTransport,
+  metaBillingEligible: process.env.META_BILLING_ELIGIBLE === 'true',
+  publicBaseUrl: publicBaseUrl.replace(/\/$/, ''),
+  fcmProjectId: process.env.FCM_PROJECT_ID || '',
+  googleCredentialsFile: process.env.GOOGLE_APPLICATION_CREDENTIALS || '',
   metaConfigKey: process.env.META_CONFIG_KEY || '',
   metaConfigKeyVersion: Number.parseInt(process.env.META_CONFIG_KEY_VERSION || '1', 10),
   metaConfigKeyPrevious: process.env.META_CONFIG_KEY_PREVIOUS || '',

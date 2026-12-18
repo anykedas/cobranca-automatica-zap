@@ -189,6 +189,7 @@ export async function runBillingScheduler(now = new Date(), db: PrismaClient = p
       const type = stage === 'D_MINUS_1' ? DispatchType.D_MINUS_1 : DispatchType.D_PLUS_1;
       let reason = await customerEligibility(tx as unknown as PrismaClient, customer, stage, today, meta?.templates, phoneCounts);
       if (mode === 'ACTIVE') {
+        if (!config.metaBillingEligible) reason ??= 'META_POLICY_NOT_CONFIRMED';
         if (!account.active) reason ??= 'OFFICIAL_ACCOUNT_NOT_ACTIVE';
         if (!meta || !meta.testedAt || meta.testedVersion !== meta.version || meta.testedTransport !== 'live') reason ??= 'LIVE_CONNECTION_TEST_REQUIRED';
         if (!config.metaConfigKey) reason ??= 'SERVER_ENCRYPTION_KEY_MISSING';
@@ -258,6 +259,7 @@ async function buildParameters(db: PrismaClient, dispatch: { type: DispatchType;
 }
 
 export async function processNextBillingDispatch(db: PrismaClient = prisma, now = new Date(), clientFactory: (token: string) => MetaCloudClient = (token) => createMetaCloudClient(token)): Promise<'sent' | 'retry' | 'failed' | 'unknown' | 'cancelled' | 'none'> {
+  if (!config.metaBillingEligible) return 'none';
   if (!isSchedulerWindow(now)) return 'none';
   const mode = await db.metaConfig.findFirst({ where: { account: { scope: 'ONE' } }, select: { mode: true } });
   if (mode?.mode !== 'ACTIVE') return 'none';

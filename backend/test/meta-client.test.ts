@@ -11,13 +11,20 @@ test('connection test only reads phone and template metadata', async () => {
   const client = new GraphCloudApiClient('test-token', 'v26.0', async (input, init) => {
     calls.push({ url: String(input), init });
     return calls.length === 1
-      ? jsonResponse({ id: 'phone-id', display_phone_number: '+55 11 99999-0000', verified_name: 'Conta Teste' })
-      : jsonResponse({ data: [{ name: 'lembrete_vencimento', language: 'pt_BR', status: 'APPROVED', category: 'UTILITY' }] });
+      ? jsonResponse({ id: 'phone-id', display_phone_number: '+55 11 99999-0000', verified_name: 'Conta Teste', status: 'CONNECTED' })
+      : calls.length === 2
+        ? jsonResponse({ data: [{ id: 'phone-id', display_phone_number: '+55 11 99999-0000', verified_name: 'Conta Teste', status: 'CONNECTED' }] })
+        : calls.length === 3
+          ? jsonResponse({ data: [] })
+          : jsonResponse({ data: [{ name: 'lembrete_vencimento', language: 'pt_BR', status: 'APPROVED', category: 'UTILITY' }] });
   });
   const result = await client.testConnection('phone-id', 'waba-id');
   assert.equal(result.displayNumber, '+55 11 99999-0000');
   assert.equal(result.templates[0].status, 'APPROVED');
-  assert.equal(calls.length, 2);
+  assert.equal(result.associated, true);
+  assert.equal(result.registered, true);
+  assert.equal(result.numberStatus, 'CONNECTED');
+  assert.equal(calls.length, 4);
   assert.ok(calls.every((call) => call.init?.method === undefined));
   assert.ok(calls.every((call) => (call.init?.headers as Record<string, string>).Authorization === 'Bearer test-token'));
   assert.ok(calls.every((call) => !call.url.includes('access_token')));

@@ -12,6 +12,12 @@ frontend/dist/
 # Environment and sensitive credentials
 .env
 *.env.local
+.secrets/
+/secrets/
+/firebase/
+app-android/.env
+app-android/firebase/
+app-android/google-services.json
 
 # Database and docker volumes
 pgdata/

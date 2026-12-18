@@ -169,6 +169,7 @@ model User {
   devices      Device[]
   sentMessages OfficialMessage[] @relation("MessageAuthor")
   metaChanges  MetaAudit[]
+  uploadedMedia UploadedMedia[]
 
   @@map("users")
 }
@@ -357,6 +358,7 @@ model WhatsAppAccount {
   webhookEvents WebhookEvent[]
   audit         MetaAudit[]
   migrations    CustomerMigration[]
+  uploads       UploadedMedia[]
 
   @@index([wabaId])
   @@map("whatsapp_accounts")
@@ -529,21 +531,23 @@ model Device {
 }
 
 model PushJob {
-  id        String        @id @default(uuid())
-  messageId String
-  deviceId  String
-  status    PushJobStatus @default(QUEUED)
-  attempts  Int           @default(0)
-  sentAt    DateTime?
-  lastError String?       @db.Text
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
+  id            String        @id @default(uuid())
+  messageId     String
+  deviceId      String
+  status        PushJobStatus @default(QUEUED)
+  attempts      Int           @default(0)
+  nextAttemptAt DateTime?
+  leaseUntil    DateTime?
+  sentAt        DateTime?
+  lastError     String?       @db.Text
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
 
   message OfficialMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
   device  Device          @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   @@unique([messageId, deviceId])
-  @@index([status, createdAt])
+  @@index([status, nextAttemptAt, leaseUntil])
   @@map("push_jobs")
 }
 
@@ -652,4 +656,22 @@ model CustomerMigration {
 
   @@index([status, requestedAt])
   @@map("customer_migrations")
+}
+
+model UploadedMedia {
+  id              String   @id @default(uuid())
+  accountId       String
+  userId          String
+  providerMediaId String   @unique
+  mimeType        String
+  size            Int
+  expiresAt       DateTime
+  usedAt          DateTime?
+  createdAt       DateTime @default(now())
+
+  account WhatsAppAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, userId, expiresAt, usedAt])
+  @@map("uploaded_media")
 }
