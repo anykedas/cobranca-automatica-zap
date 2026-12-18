@@ -1,6 +1,6 @@
 # Status da execução — cobrança oficial e Android
 
-**18/12/2026 · Execução ativa na branch `codex/whatsapp-oficial`.** As etapas seguem na ordem do plano. Nenhum envio real ou migration de produção foi feito.
+**18/12/2026 · Fechamento local concluído na branch `codex/whatsapp-oficial`.** Código e documentação foram preparados e verificados localmente; etapas externas seguem explicitamente pendentes/bloqueadas conforme a tabela. Nenhum envio real ou migration de produção foi feito.
 
 ## Registro de etapas
 
