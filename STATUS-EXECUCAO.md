@@ -1,37 +1,52 @@
 # Status da execução — cobrança oficial e Android
 
-**18/12/2026 · Execução iniciada na branch `codex/whatsapp-oficial`.** Registro atualizado continuamente.
-
-HEAD base `8614267cbce1f0b6c81e144e772eaff55ad17e1f`, igual a `origin/main` no início. Criada `codex/whatsapp-oficial`. `core.filemode=false` local para impedir falsos diffs de modo do Windows. As 31 alterações rastreadas eram só CRLF/modo: `git diff --ignore-cr-at-eol --numstat` zerado. `.env` permanece ignorado. Arquivos de planejamento e prompts pré-existentes não foram staged.\n\nVPS consultado por SSH em leitura: checkout `c23a846`; disco raiz 45 GB, 28 GB usados, 18 GB livres. Containers cobrança front/backend saudáveis, PostgreSQL saudável. Contêiner externo `evepulse-license-production-mysql-1` aparece `unhealthy`, não tocado. Backup consistente gerado em `/home/ubuntu/backups/cobranca-whatsapp/backup_20261218_075340.tar.gz` e baixado para `C:\\VPS\\backups\\cobranca-whatsapp\\backup_20261218_075340.tar.gz`; 1,7 MB, SHA-256 `384d439c9293d291c928f6cbcbe6308d1916709ede8d58a8462e0966e5bcbaf6` confere nos dois lados. `pg_restore -l` validado dentro do container PostgreSQL. Contagens agregadas atuais 122 clientes, 109 pagamentos, 2 instâncias; `_prisma_migrations` existe. A primeira validação chamou `pg_restore` no host, onde o binário não está instalado; foi repetida com o binário do container e passou.\n\nBaseline local Node 24.20.0, npm 11.19.0: backend `npm test` 5/5, `npm run build` passou; frontend `npm run build` passou; `npm audit` passou em ambos, 0 vulnerabilidades. `npm ci` executado em ambos. Repetição em Node 22.24.0 via Docker está em andamento para corresponder à CI. Ainda não houve migration de aplicação, commit, envio ou ativação.
+**18/12/2026 · Execução ativa na branch `codex/whatsapp-oficial`.** As etapas seguem na ordem do plano. Nenhum envio real ou migration de produção foi feito.
 
 ## Registro de etapas
 
-Todas pendentes. Substituir o estado por em andamento, aprovado, parcial ou bloqueado conforme a evidência. Para cada etapa anexar data/hora SP, ambiente, comandos e resultados reais, falhas e correções, caminho de evidência sanitizada, decisão adicional, commit e pendência com próxima ação. Distinguir mock, simulação e produção.
+Para cada etapa, manter testes, comandos, resultados reais, correções, caminhos de evidência sem dados pessoais, decisões e commit. Diferenciar mock, simulação e produção.
 
-| Etapa | Estado | Evidência exigida |
+| Etapa | Estado | Evidência e commit |
 |---|---|---|
-| 0 | Pendente | Branch e checkpoint, diff, suíte inicial e backup verificado |
-| 1 | Pendente | Baseline vazia/legada, diff, vínculos e criptografia |
-| 2 | Pendente | Mock Graph, templates, teste sem envio e chave inválida |
-| 3 | Pendente | Assinatura, replay, mídia, status fora de ordem e zero respostas |
-| 4 | Pendente | D-1/D+1, concorrência, pagamentos e simulação isolada |
-| 5 | Pendente | Contrato API, sessão, ADMIN, migração e restauração v1/v2 |
-| 6 | Pendente | Tela Meta, máscaras, copiar URL/token, teste pt-BR, modos, auditoria e backup total |
-| 7 | Pendente | APK assinado, caminho, SHA-256, instalação e alertas por estado |
-| 8 | Pendente | E2E com fixtures, CI local e contagens esperadas/obtidas |
-| 9 | Pendente | PR, CI, tag, digests, backup, deploy, rollback, saúde e simulação real |
-| 10 | Pendente | Elegibilidade, painel, registro exclusivo 1, webhook, piloto e modo efetivo |
-| 11 | Pendente | README, guias, checklist com evidências e entrega |
+| 0 | Aprovado | Branch e checkpoint `b5e8c35`; backup verificado; baseline Node 22 aprovada |
+| 1 | Aprovado | Schema e migration commit `8446343`; criptografia efetiva de segredos segue na etapa 2 |
+| 2 | Pendente | Cliente Cloud API, mock, templates e segurança |
+| 3 | Pendente | Webhook assinado, idempotência, mídia e nenhum auto reply |
+| 4 | Pendente | Scheduler D-1/D+1 e concorrência em simulação |
+| 5 | Pendente | API, sessões, permissões, migração e backup |
+| 6 | Pendente | Configuração Meta, painel, conversas e exportação/importação |
+| 7 | Pendente | APK assinado, alertas e instalação |
+| 8 | Pendente | E2E, testes e CI |
+| 9 | Pendente | GitHub, imagem, backup, deploy e rollback |
+| 10 | Pendente | Elegibilidade Meta, ativação e piloto |
+| 11 | Pendente | Guias, checklist e fechamento |
 
-## Dependências externas a verificar durante a execução
+## Etapa 0 · 18/12/2026
 
-- GitHub, registry e SSH. Registrar acesso efetivamente disponível e versão publicada. Sem prova de backup e compatibilidade, manter banco remoto intacto.
-- Implantação provisiona chave de criptografia e URL pública uma vez. Rosano configura Meta apenas pelo painel. Confirmar acesso ADMIN, segredos cifrados, leitura mascarada, auditoria sem valores, rotação e recuperação. Nunca colar credenciais aqui.
-- Conferir política, opt-in, aprovação por modelo, cartão apenas na ativação e SMS do titular da linha 1. Linha 2 permanece manual. Sem piloto aprovado manter simulação.
-- Verificar assinatura Android, Firebase e aparelho. Distinguir APK entregue de alerta físico comprovado. Para cada bloqueio registrar tela, campo, responsável, procedimento de retomada e teste faltante sem dados pessoais.
+- HEAD de base `8614267cbce1f0b6c81e144e772eaff55ad17e1f`, igual a `origin/main`. Branch `codex/whatsapp-oficial`; commit de checkpoint `b5e8c35`.
+- As 31 alterações rastreadas iniciais não tinham diferenças de conteúdo ao ignorar CRLF. `core.filemode=false` está configurado somente neste clone para evitar falsos diffs do Windows. `.env` segue ignorado. Os arquivos-fonte locais `ADENDO-PAINEL.txt`, `PROMPT-ASTRA.txt` e `PROMPT-TAREFA.txt` permanecem intocados e fora do Git via `.git/info/exclude`.
+- SSH somente leitura confirmou VPS no commit `c23a846`, 45 GB na raiz, 28 GB usados e 18 GB livres. Frontend, backend e PostgreSQL da cobrança estavam em execução, PostgreSQL saudável. `evepulse-license-production-mysql-1` estava `unhealthy` e não foi tocado.
+- Backup em `/home/ubuntu/backups/cobranca-whatsapp/backup_20261218_075340.tar.gz`, cópia local em `C:\VPS\backups\cobranca-whatsapp\backup_20261218_075340.tar.gz`, 1,7 MB. SHA-256 nos dois lados `384d439c9293d291c928f6cbcbe6308d1916709ede8d58a8462e0966e5bcbaf6`. Conteúdo tar e catálogo `pg_restore -l` validados dentro do PostgreSQL. Primeira chamada de `pg_restore` no host falhou porque o binário não está instalado ali. A validação foi refeita pelo container e passou.
+- Produção no início tinha 122 clientes, 109 pagamentos, 2 instâncias. Baseline local Node 24.20/npm 11.19 e Node 22.24/npm 10.9: `npm ci`, backend `npm test` 5/5, builds backend e frontend e `npm audit` em ambos passaram sem vulnerabilidades. Prisma avisou sobre detecção de OpenSSL somente no container Alpine, mas a geração do cliente terminou. O CI usa Ubuntu.
+- Arquivos de aplicação ainda não foram enviados à produção.
 
-## Fechamento a preencher
+## Etapa 1 · 18/12/2026
 
-Versão local e remota, modo efetivo, quantidades D-1/D+1 e exclusões, último teste de alerta, link do APK, resultado de restauração, itens do checklist e pendências externas ainda sem evidência.
+- `backend/prisma/schema.prisma` ampliado com origem/canal/consentimento, conta Meta, conversas, mensagens, fila, simulações, eventos e itens de webhook, dispositivos, push, sessões, segredos cifrados, auditoria e migração individual. Índices únicos cobrem conversation/account, `wamid`, request id, push por dispositivo e `(cliente, vencimento, etapa)`. `Payment` indexa vencimento de referência. Customer mantém os relacionamentos manuais existentes.
+- Criado `backend/test/fixtures/schema.legacy.prisma` e migration baseline `20261201000000_legacy_baseline`, antes da migration existente `20261210030000_contact_center`. O diff de schema conectado à produção, consultado dentro do container, resultou `-- This is an empty migration.`. Produção tem apenas a migration contact center marcada como aplicada. Nenhuma alteração foi feita na produção.
+- Migration `20261218010000_official_meta_app` aditiva. Backfill identifica ONE e TWO somente quando as duas instâncias têm contagens distintas, deixa relações ambíguas como UNKNOWN, preserva todo canal como MANUAL e não cria consentimento. `normalizedPhone` é preenchido preservando a normalização usada pelo serviço existente.
+- Banco descartável PostgreSQL 16, completamente separado da produção. Banco vazio recebeu as três migrations e `migrate diff` ficou vazio. Em banco legado criado do fixture com quatro clientes fictícios e um pagamento, `migrate resolve --applied` simulou o histórico existente e a nova migration preservou o pagamento. Backfill final classificou dois clientes ONE, um TWO e um UNKNOWN; diff final vazio. Um primeiro ensaio revelou referência SQL inválida na junção. O SQL foi corrigido e o cenário repetido com sucesso. O banco descartável de uma tentativa interrompida permanece isolado no contêiner local de teste.
+- `backend/prisma/seed.dev.ts` cria apenas três contatos fictícios, sem consentimento. Exige `ALLOW_DEMO_SEED=true`, ambiente diferente de produção e host local (`localhost`, `127.0.0.1` ou serviço Compose `postgres`). Executado com sucesso na base vazia. Tentativa com `NODE_ENV=production` foi bloqueada antes de conectar.
+- Commit da etapa 1 `8446343`. Depois da migration/schema/seed, `npx prisma generate`, `npm run build` e `npm test` passaram (5/5). O teste de dados reais permaneceu agregado.
+- Divergência de inventário a resolver na importação: produção tem 99 clientes associados à instância com maior contagem, 22 à segunda e 1 sem instância. A referência do plano diz cerca de 80 contatos no número 2. Não foram fabricados os 58 registros possivelmente ausentes. O app precisa permitir importar contatos do aparelho/arquivo com revisão de origem.
 
+## Dependências externas e riscos observados
 
+- Contagem identificada no banco não comprova todos os contatos guardados no aparelho 2. A origem de contatos novos deve permanecer UNKNOWN até classificação explícita.
+- Conferir política Meta e consentimento antes de qualquer envio. Sem elegibilidade, manter desligado/simulação.
+- Credenciais Meta, chave de criptografia, Firebase, conta Expo, assinatura do APK e SMS ficam fora deste registro. Nunca colar valores secretos neste arquivo.
+- Ambiente externo permanece sem alterações, salvo o arquivo de backup adicional no caminho acima.
+
+## Fechamento
+
+A preencher com evidência da versão publicada, modo ativo/simulado, quantidades previstas, restauração, APK, alertas em dispositivo, checklist final e pendências externas.
