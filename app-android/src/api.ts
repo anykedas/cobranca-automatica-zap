@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
 const SERVER_KEY = 'cobranca.mobile.server';
 const ACCESS_KEY = 'cobranca.mobile.access';
@@ -7,11 +8,20 @@ const DEVICE_KEY = 'cobranca.mobile.device';
 const DRAFT_PREFIX = 'cobranca.mobile.draft.';
 const configuredDefault = process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/$/, '') || '';
 
+// Expo SecureStore is native-only. The web preview uses an in-memory fallback
+// so it can render and be inspected without persisting credentials in a browser.
+const webPreviewStorage = new Map<string, string>();
+const storage = {
+  getItem: (key: string) => Platform.OS === 'web' ? Promise.resolve(webPreviewStorage.get(key) ?? null) : SecureStore.getItemAsync(key),
+  setItem: (key: string, value: string) => Platform.OS === 'web' ? Promise.resolve(void webPreviewStorage.set(key, value)) : SecureStore.setItemAsync(key, value),
+  deleteItem: (key: string) => Platform.OS === 'web' ? Promise.resolve(void webPreviewStorage.delete(key)) : SecureStore.deleteItemAsync(key)
+};
+
 export type MobileUser = { id: string; name: string; email: string; role: string };
 export type Session = { accessToken: string; refreshToken: string; expiresIn: number; user: MobileUser };
 
 export async function getServerUrl(): Promise<string> {
-  return (await SecureStore.getItemAsync(SERVER_KEY)) || configuredDefault;
+  return (await storage.getItem(SERVER_KEY)) || configuredDefault;
 }
 
 export async function setServerUrl(value: string): Promise<void> {
@@ -22,44 +32,44 @@ export async function setServerUrl(value: string): Promise<void> {
   if (parsed.protocol !== 'https:' && !['localhost', '127.0.0.1', '10.0.2.2'].includes(parsed.hostname)) {
     throw new Error('O endereço do servidor precisa usar HTTPS.');
   }
-  await SecureStore.setItemAsync(SERVER_KEY, value.trim().replace(/\/$/, ''));
+  await storage.setItem(SERVER_KEY, value.trim().replace(/\/$/, ''));
 }
 
 export async function getStoredSession(): Promise<{ accessToken: string; refreshToken: string } | null> {
-  const accessToken = await SecureStore.getItemAsync(ACCESS_KEY);
-  const refreshToken = await SecureStore.getItemAsync(REFRESH_KEY);
+  const accessToken = await storage.getItem(ACCESS_KEY);
+  const refreshToken = await storage.getItem(REFRESH_KEY);
   return accessToken && refreshToken ? { accessToken, refreshToken } : null;
 }
 
 export async function saveSession(session: Pick<Session, 'accessToken' | 'refreshToken'>): Promise<void> {
-  await SecureStore.setItemAsync(ACCESS_KEY, session.accessToken);
-  await SecureStore.setItemAsync(REFRESH_KEY, session.refreshToken);
+  await storage.setItem(ACCESS_KEY, session.accessToken);
+  await storage.setItem(REFRESH_KEY, session.refreshToken);
 }
 
 export async function clearSession(): Promise<void> {
-  await Promise.all([SecureStore.deleteItemAsync(ACCESS_KEY), SecureStore.deleteItemAsync(REFRESH_KEY)]);
+  await Promise.all([storage.deleteItem(ACCESS_KEY), storage.deleteItem(REFRESH_KEY)]);
 }
 
-export async function saveDeviceId(id: string): Promise<void> { await SecureStore.setItemAsync(DEVICE_KEY, id); }
-export async function getDeviceId(): Promise<string | null> { return SecureStore.getItemAsync(DEVICE_KEY); }
-export async function clearDeviceId(): Promise<void> { await SecureStore.deleteItemAsync(DEVICE_KEY); }
+export async function saveDeviceId(id: string): Promise<void> { await storage.setItem(DEVICE_KEY, id); }
+export async function getDeviceId(): Promise<string | null> { return storage.getItem(DEVICE_KEY); }
+export async function clearDeviceId(): Promise<void> { await storage.deleteItem(DEVICE_KEY); }
 
 export type ConversationDraft = { text: string; clientRequestId?: string; mediaId?: string; attachment?: { uri: string; name: string; mimeType: string; size?: number }; templateKey?: string; templateParams?: string[] };
 const draftKey = (userId: string, conversationId: string) => `${DRAFT_PREFIX}${encodeURIComponent(userId)}.${encodeURIComponent(conversationId)}`;
 export async function getConversationDraft(userId: string, conversationId: string): Promise<ConversationDraft> {
-  const stored = await SecureStore.getItemAsync(draftKey(userId, conversationId));
+  const stored = await storage.getItem(draftKey(userId, conversationId));
   if (!stored) return { text: '' };
   try { return JSON.parse(stored) as ConversationDraft; } catch { return { text: '' }; }
 }
 export async function saveConversationDraft(userId: string, conversationId: string, draft: ConversationDraft): Promise<void> {
-  await SecureStore.setItemAsync(draftKey(userId, conversationId), JSON.stringify(draft));
+  await storage.setItem(draftKey(userId, conversationId), JSON.stringify(draft));
 }
 export async function clearConversationDraft(userId: string, conversationId: string): Promise<void> {
-  await SecureStore.deleteItemAsync(draftKey(userId, conversationId));
+  await storage.deleteItem(draftKey(userId, conversationId));
 }
 
 async function refreshAccessToken(): Promise<string | null> {
-  const refreshToken = await SecureStore.getItemAsync(REFRESH_KEY);
+  const refreshToken = await storage.getItem(REFRESH_KEY);
   const base = await getServerUrl();
   if (!refreshToken || !base) return null;
   const response = await fetch(`${base}/auth/mobile/refresh`, {
@@ -74,7 +84,7 @@ async function refreshAccessToken(): Promise<string | null> {
 export async function apiRequest<T = any>(path: string, options: RequestInit = {}, allowRefresh = true): Promise<T> {
   const base = await getServerUrl();
   if (!base) throw new Error('Configure o endereço HTTPS do servidor antes de entrar.');
-  let accessToken = await SecureStore.getItemAsync(ACCESS_KEY);
+  let accessToken = await storage.getItem(ACCESS_KEY);
   const headers = new Headers(options.headers);
   if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);

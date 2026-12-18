@@ -205,6 +205,30 @@ test('API administrativa, backup completo e abertura de conversa preservam limit
   const attemptMigration = await request(`/customers/${uuid}/migrate`, adminToken, { method: 'POST', body: '{}' });
   assert.equal(attemptMigration.status, 422, 'modelo sem aprovação nunca inicia migração');
   const account = await prisma.whatsAppAccount.findUniqueOrThrow({ where: { scope: 'ONE' } });
+  const windowCustomerId = 'd412ae41-f58b-4502-92d8-9b2ec8bb2b97';
+  const windowPhone = '5511999999699';
+  const windowCustomer = await prisma.customer.create({ data: {
+    id: windowCustomerId, name: 'Cliente Janela Aberta', phone: windowPhone, dueDate: new Date(Date.UTC(2027, 0, 5, 12)),
+    amount: 75, originNumber: 'TWO', channel: 'MANUAL'
+  } });
+  const windowInboundAt = new Date();
+  const windowConversation = await prisma.conversation.create({ data: {
+    accountId: account.id, customerId: windowCustomer.id, peerWaId: windowPhone, phone: windowPhone,
+    lastInboundAt: windowInboundAt, windowExpiresAt: new Date(windowInboundAt.getTime() + 24 * 60 * 60 * 1000)
+  } });
+  const migrateInWindow = await request(`/customers/${windowCustomerId}/migrate`, adminToken, { method: 'POST', body: '{}' });
+  assert.equal(migrateInWindow.status, 202, 'conversa oficial dentro da janela não depende do modelo de apresentação');
+  const inWindowResult = await migrateInWindow.json() as { migration: { status: string }; conversationId: string; inWindow: boolean; message?: unknown };
+  assert.equal(inWindowResult.inWindow, true);
+  assert.equal(inWindowResult.conversationId, windowConversation.id);
+  assert.equal(inWindowResult.migration.status, 'SENT');
+  assert.equal(inWindowResult.message, undefined, 'não gera aviso de migração dentro da janela');
+  assert.equal((await prisma.customer.findUniqueOrThrow({ where: { id: windowCustomerId } })).channel, 'OFFICIAL');
+  const normalWindowReply = await request(`/official/conversations/${windowConversation.id}/messages`, adminToken, {
+    method: 'POST', body: JSON.stringify({ kind: 'TEXT', clientRequestId: 'api-window-reply-001', text: 'Mensagem normal no Chip 1' })
+  });
+  assert.equal(normalWindowReply.status, 201);
+
   const configRow = await prisma.metaConfig.findUniqueOrThrow({ where: { accountId: account.id } });
   const approvedTemplates = structuredClone(configRow.templates as Record<string, any>);
   approvedTemplates.aviso_novo_numero.approved = true;
@@ -236,5 +260,50 @@ test('API administrativa, backup completo e abertura de conversa preservam limit
   assert.doesNotMatch(auditBody, /access-token-secret-value|app-secret-private-value|backup inválido como prova/);
   assert.match(auditBody, /CONFIGURATION_SAVED/);
   assert.match(auditBody, /api-admin-test@example.invalid/);
-  assert.ok((await prisma.payment.count({ where: { customerId: uuid } })) === 0);
+
+  const customerForPayment = await prisma.customer.findUniqueOrThrow({ where: { id: uuid } });
+  const paymentMonthParts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
+  const paymentMonth = `${paymentMonthParts.find((part) => part.type === 'year')!.value}-${paymentMonthParts.find((part) => part.type === 'month')!.value}`;
+  const dueDateReference = customerForPayment.dueDate.toISOString();
+  const paymentAccount = await prisma.whatsAppAccount.findUniqueOrThrow({ where: { scope: 'ONE' } });
+  const queuedDPlusOne = await prisma.billingDispatch.create({ data: {
+    customerId: uuid, accountId: paymentAccount.id, dueDateReference: customerForPayment.dueDate,
+    type: 'D_PLUS_1', templateName: 'aviso_vencido'
+  } });
+  const deniedPayment = await request(`/official/customers/${uuid}/pay`, operatorToken, {
+    method: 'POST', body: JSON.stringify({ amount: 75.5, dueDateReference })
+  });
+  assert.equal(deniedPayment.status, 403, 'somente ADMIN pode registrar baixa pelo app');
+  const submitPayment = () => request(`/official/customers/${uuid}/pay`, adminToken, {
+    method: 'POST', body: JSON.stringify({ amount: 75.5, dueDateReference, notes: 'Baixa pelo app de teste' })
+  });
+  const [firstPaymentResponse, repeatedPaymentResponse] = await Promise.all([submitPayment(), submitPayment()]);
+  assert.ok([200, 201].includes(firstPaymentResponse.status));
+  assert.ok([200, 201].includes(repeatedPaymentResponse.status));
+  const [firstPaymentBody, repeatedPaymentBody] = await Promise.all([
+    firstPaymentResponse.json() as Promise<{ payment: { id: string; recordedByUserId: string }; duplicate: boolean }>,
+    repeatedPaymentResponse.json() as Promise<{ payment: { id: string }; duplicate: boolean }>
+  ]);
+  assert.equal(firstPaymentBody.payment.id, repeatedPaymentBody.payment.id, 'duas baixas concorrentes no mesmo ciclo retornam o mesmo pagamento');
+  assert.equal(firstPaymentBody.payment.recordedByUserId, admin.id, 'o pagamento registra o usuário que confirmou');
+  assert.equal(await prisma.payment.count({ where: { customerId: uuid } }), 1);
+  assert.equal((await prisma.billingDispatch.findUniqueOrThrow({ where: { id: queuedDPlusOne.id } })).status, 'CANCELLED_PAID', 'registrar o pagamento cancela D+1 do mesmo ciclo');
+  const reportResponse = await request(`/official/report?month=${paymentMonth}`, operatorToken);
+  assert.equal(reportResponse.status, 200);
+  const report = await reportResponse.json() as { paidCount: number; payingCustomerCount: number; paidAmount: string; paidPayments: Array<{ customerId: string; recordedBy: { name: string } | null }> };
+  const monthMatch = paymentMonth.match(/^(\d{4})-(\d{2})$/)!;
+  const monthStart = new Date(Date.UTC(Number(monthMatch[1]), Number(monthMatch[2]) - 1, 1, 3));
+  const monthEnd = new Date(Date.UTC(Number(monthMatch[1]), Number(monthMatch[2]), 1, 3));
+  const aggregate = await prisma.payment.aggregate({ where: { paidAt: { gte: monthStart, lt: monthEnd } }, _sum: { amount: true }, _count: { _all: true } });
+  const payerIds = await prisma.payment.findMany({ where: { paidAt: { gte: monthStart, lt: monthEnd } }, distinct: ['customerId'], select: { customerId: true } });
+  const [year, month] = paymentMonth.split('-');
+  const panelResponse = await request(`/finance/stats?month=${month}&year=${year}`, operatorToken);
+  assert.equal(panelResponse.status, 200);
+  const panel = await panelResponse.json() as { totalApprovedRevenue: number; paymentsCount: number };
+  assert.equal(report.paidCount, aggregate._count._all);
+  assert.equal(report.paidAmount, aggregate._sum.amount?.toFixed(2) ?? '0.00');
+  assert.equal(report.payingCustomerCount, payerIds.length);
+  assert.equal(Number(report.paidAmount), panel.totalApprovedRevenue, 'o total do app e do painel usa o mesmo período/tabela');
+  assert.equal(report.paidCount, panel.paymentsCount);
+  assert.ok(report.paidPayments.some((item) => item.customerId === uuid && item.recordedBy?.name === 'Fixture Admin'));
 });

@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
-import { authMiddleware } from '../middlewares/auth.middleware.js';
+import { authMiddleware, requireAdminMiddleware } from '../middlewares/auth.middleware.js';
 import { officialController } from '../controllers/official.controller.js';
 
 const router = Router();
@@ -33,5 +33,6 @@ router.post('/media', parseUpload, (req, res, next) => officialController.upload
 router.get('/media/:id', (req, res, next) => officialController.media(req, res, next));
 router.get('/due', (req, res, next) => officialController.due(req, res, next));
 router.get('/report', (req, res, next) => officialController.report(req, res, next));
+router.post('/customers/:id/pay', requireAdminMiddleware, (req, res, next) => officialController.markCustomerPaid(req, res, next));
 
 export default router;

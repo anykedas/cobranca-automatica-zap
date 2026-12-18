@@ -21,6 +21,15 @@ function createNoonUtc(year: number, month: number, day: number): Date {
   }
   return date;
 }
+
+/** Mês civil de São Paulo como intervalo [início, fim), para relatórios consistentes. */
+export function saoPauloMonthRange(year: number, month: number): { start: Date; end: Date } {
+  return {
+    start: new Date(Date.UTC(year, month - 1, 1, 3)),
+    end: new Date(Date.UTC(year, month, 1, 3))
+  };
+}
+
 export function normalizeDateToNoonUtc(val: string | Date | null | undefined): Date {
   if (!val) {
     const today = new Date();

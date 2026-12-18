@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { paymentService } from '../services/payment.service.js';
+import { AuthenticatedRequest } from '../types/index.js';
 
 const markPaidSchema = z.object({
   amount: z.number().nullable().optional(),
@@ -10,12 +11,12 @@ const markPaidSchema = z.object({
 });
 
 export class PaymentController {
-  async markAsPaid(req: Request, res: Response): Promise<void> {
+  async markAsPaid(req: AuthenticatedRequest, res: Response): Promise<void> {
     const { id } = req.params;
     const body = markPaidSchema.parse(req.body);
-    const result = await paymentService.markAsPaid(id, body as any);
+    const result = await paymentService.markAsPaid(id, { ...body, recordedByUserId: req.user!.userId } as any);
     res.json({
-      message: 'Pagamento confirmado e ciclo de cobrança avançado com sucesso.',
+      message: result.duplicate ? 'Este pagamento já estava registrado; nenhuma cobrança foi duplicada.' : 'Pagamento confirmado e ciclo de cobrança avançado com sucesso.',
       ...result
     });
   }

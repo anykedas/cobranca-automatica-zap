@@ -4,6 +4,7 @@ import path from 'node:path';
 import { CustomerMigrationStatus, MetaSecretType, Prisma, PrismaClient } from '@prisma/client';
 import { config, prisma } from '../config/index.js';
 import { normalizeDateToNoonUtc } from '../utils/date.util.js';
+import { saoPauloMonthRange } from '../utils/date.util.js';
 import { normalizeDispatchPhone, saoPauloDateKey, shiftBusinessDate } from './billing-dispatch.service.js';
 import { createMetaCloudClient, MetaApiError, type MetaCloudClient } from './meta/cloud-api.client.js';
 import { decryptMetaSecret, type EncryptedSecretRecord } from './meta/encryption.service.js';
@@ -262,22 +263,42 @@ export class OfficialService {
     if (customer.originNumber !== 'TWO' || customer.channel !== 'MANUAL') {
       throw new OfficialApiError(409, 'CUSTOMER_NOT_MIGRATABLE', 'A ação vale somente para clientes do número 2 que ainda estão no canal manual.');
     }
+    const phone = normalizeDispatchPhone(customer.phone);
+    if (!phone) throw new OfficialApiError(422, 'PHONE_INVALID', 'O telefone deste contato precisa ser revisado antes da migração.');
+    const now = new Date();
+    const existingConversation = await db.conversation.findUnique({
+      where: { accountId_peerWaId: { accountId: account.id, peerWaId: phone } }
+    });
+    if (existingConversation?.customerId && existingConversation.customerId !== customerId) {
+      throw new OfficialApiError(409, 'PHONE_LINKED_TO_OTHER_CUSTOMER', 'Este telefone já está ligado a outro cliente na caixa do Chip 1.');
+    }
     const prior = await db.customerMigration.findUnique({ where: { customerId } });
     if (prior) {
-      if (prior.status === CustomerMigrationStatus.PENDING || prior.status === CustomerMigrationStatus.SENT) return { migration: prior, duplicate: true };
+      if (prior.status === CustomerMigrationStatus.PENDING || prior.status === CustomerMigrationStatus.SENT) {
+        return {
+          migration: prior, duplicate: true,
+          ...(prior.status === CustomerMigrationStatus.SENT && existingConversation ? { conversationId: existingConversation.id, inWindow: Boolean(existingConversation.windowExpiresAt && existingConversation.windowExpiresAt > now) } : {})
+        };
+      }
       throw new OfficialApiError(409, 'MIGRATION_ALREADY_ATTEMPTED', 'Esta migração já teve uma tentativa. Confira o resultado antes de iniciar outro contato.');
+    }
+    if (existingConversation?.windowExpiresAt && existingConversation.windowExpiresAt > now) {
+      const migration = await db.$transaction(async (tx) => {
+        const saved = await tx.customerMigration.create({ data: { customerId, accountId: account.id, requestedBy, status: CustomerMigrationStatus.SENT, completedAt: now } });
+        await tx.customer.update({ where: { id: customerId }, data: { channel: 'OFFICIAL', migrationStatus: CustomerMigrationStatus.SENT, migratedAt: now } });
+        await tx.conversation.update({ where: { id: existingConversation.id }, data: { customerId, phone, status: 'OPEN' } });
+        return saved;
+      });
+      return { migration, conversationId: existingConversation.id, inWindow: true, duplicate: false };
     }
     const configured = record(account.metaConfig?.templates);
     const templateEntry = record(configured?.aviso_novo_numero);
     if (!templateEntry || templateEntry.approved !== true || typeof templateEntry.name !== 'string' || typeof templateEntry.language !== 'string') {
       throw new OfficialApiError(422, 'TEMPLATE_NOT_APPROVED', 'O modelo de apresentação do número oficial ainda não está aprovado na Meta.');
     }
-    const phone = normalizeDispatchPhone(customer.phone);
-    if (!phone) throw new OfficialApiError(422, 'PHONE_INVALID', 'O telefone deste contato precisa ser revisado antes da migração.');
     const context = await sendContext(db);
     const companySetting = await db.setting.findUnique({ where: { key: 'COMPANY_NAME' }, select: { value: true } });
     const parameters = [customer.name.trim().split(/\s+/)[0] || customer.name.trim(), companySetting?.value.trim() || 'Nossa empresa'];
-    const now = new Date();
     const conversation = await db.conversation.upsert({
       where: { accountId_peerWaId: { accountId: account.id, peerWaId: phone } },
       update: { customerId, phone, status: 'OPEN' },
@@ -348,18 +369,27 @@ export class OfficialService {
     if (!match) throw new OfficialApiError(422, 'MONTH_INVALID', 'Informe o mês no formato AAAA-MM.');
     const year = Number(match[1]); const monthNumber = Number(match[2]);
     if (monthNumber < 1 || monthNumber > 12) throw new OfficialApiError(422, 'MONTH_INVALID', 'Informe um mês válido.');
-    const start = new Date(Date.UTC(year, monthNumber - 1, 1, 3));
-    const end = new Date(Date.UTC(year, monthNumber, 1, 3));
-    const [customers, payments, dispatches, conversations] = await Promise.all([
-      prisma.customer.findMany({ select: { status: true, dueDate: true, amount: true, channel: true } }),
-      prisma.payment.findMany({ where: { paidAt: { gte: start, lt: end } }, select: { amount: true } }),
+    const { start, end } = saoPauloMonthRange(year, monthNumber);
+    const today = normalizeDateToNoonUtc(saoPauloDateKey(new Date()));
+    const [customers, paymentAggregate, payments, dispatches, conversations] = await Promise.all([
+      prisma.customer.findMany({ where: { status: 'ACTIVE' }, orderBy: { dueDate: 'asc' }, select: { id: true, name: true, phone: true, status: true, dueDate: true, amount: true, originNumber: true, channel: true } }),
+      prisma.payment.aggregate({ where: { paidAt: { gte: start, lt: end } }, _sum: { amount: true }, _count: { _all: true } }),
+      prisma.payment.findMany({
+        where: { paidAt: { gte: start, lt: end } }, orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
+        include: { customer: { select: { id: true, name: true } }, recordedBy: { select: { name: true } } }
+      }),
       prisma.billingDispatch.groupBy({ by: ['status', 'type'], _count: { _all: true }, where: { createdAt: { gte: start, lt: end } } }),
       prisma.conversation.count({ where: { pendingReply: true } })
     ]);
+    const dueToday = customers.filter((item) => item.dueDate >= today && item.dueDate < normalizeDateToNoonUtc(shiftBusinessDate(saoPauloDateKey(new Date()), 1)));
+    const overdueCustomers = customers.filter((item) => item.dueDate < today);
     return {
-      month, upcoming: customers.filter((item) => item.status === 'ACTIVE' && item.dueDate >= start && item.dueDate < end).length,
-      overdue: customers.filter((item) => item.status === 'ACTIVE' && item.dueDate < start).length,
-      paidCount: payments.length, paidAmount: payments.reduce((sum, item) => sum.plus(item.amount), new Prisma.Decimal(0)).toFixed(2),
+      month, upcoming: customers.filter((item) => item.dueDate >= start && item.dueDate < end).length,
+      overdue: overdueCustomers.length, dueToday, overdueCustomers,
+      openCustomers: customers,
+      paidCount: paymentAggregate._count._all,
+      payingCustomerCount: new Set(payments.map((item) => item.customerId)).size,
+      paidAmount: paymentAggregate._sum.amount?.toFixed(2) ?? '0.00', paidPayments: payments,
       dispatches, pendingReplies: conversations
     };
   }

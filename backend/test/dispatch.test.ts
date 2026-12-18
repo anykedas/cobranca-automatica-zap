@@ -133,16 +133,6 @@ test('baixa concorrente usa a referência esperada e avança o ciclo uma única 
     customerId: customer.id, accountId: account.id, dueDateReference: customer.dueDate,
     type: DispatchType.D_MINUS_1, templateName: 'lembrete_vencimento', status: 'QUEUED'
   } });
-  const paymentService = new PaymentService();
-  const expected = '2026-12-31';
-  const outcomes = await Promise.allSettled([
-    paymentService.markAsPaid(customer.id, { dueDateReference: expected }),
-    paymentService.markAsPaid(customer.id, { dueDateReference: expected })
-  ]);
-  assert.equal(outcomes.filter((item) => item.status === 'fulfilled').length, 1);
-  assert.equal(outcomes.filter((item) => item.status === 'rejected').length, 1);
-  assert.equal(await prisma.payment.count({ where: { customerId: customer.id } }), 1);
-  assert.equal((await prisma.customer.findUniqueOrThrow({ where: { id: customer.id } })).dueDate.toISOString(), '2027-01-31T12:00:00.000Z');
   t.after(async () => {
     await prisma.billingDispatch.deleteMany({ where: { customerId: customer.id } });
     await prisma.payment.deleteMany({ where: { customerId: customer.id } });
@@ -150,6 +140,15 @@ test('baixa concorrente usa a referência esperada e avança o ciclo uma única 
     await prisma.whatsAppAccount.delete({ where: { id: account.id } });
     await prisma.$disconnect();
   });
+  const paymentService = new PaymentService();
+  const expected = '2026-12-31';
+  const outcomes = await Promise.allSettled([
+    paymentService.markAsPaid(customer.id, { dueDateReference: expected }),
+    paymentService.markAsPaid(customer.id, { dueDateReference: expected })
+  ]);
+  assert.deepEqual(outcomes.map((item) => item.status === 'fulfilled' ? item.value.duplicate : 'rejected').sort(), [false, true]);
+  assert.equal(await prisma.payment.count({ where: { customerId: customer.id } }), 1);
+  assert.equal((await prisma.customer.findUniqueOrThrow({ where: { id: customer.id } })).dueDate.toISOString(), '2027-01-31T12:00:00.000Z');
   assert.equal((await prisma.billingDispatch.findUniqueOrThrow({ where: { id: dispatch.id } })).status, 'CANCELLED_PAID');
 });
 

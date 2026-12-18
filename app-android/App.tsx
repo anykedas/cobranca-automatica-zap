@@ -10,7 +10,7 @@ import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
 import { apiRequest, clearConversationDraft, clearDeviceId, clearSession, getConversationDraft, getDeviceId, getServerUrl, getStoredSession, login, saveConversationDraft, saveDeviceId, setServerUrl } from './src/api';
 
-type Tab = 'contatos' | 'conversas' | 'relatorio' | 'alertas';
+type Tab = 'conversas' | 'chip1' | 'chip2' | 'relatorio' | 'configuracoes';
 type Customer = { id: string; name: string; phone: string; dueDate: string; amount: number | string | null; status: string; originNumber: 'ONE' | 'TWO' | 'UNKNOWN'; channel: 'MANUAL' | 'OFFICIAL'; migrationStatus: string; notes?: string | null };
 type Conversation = { id: string; phone: string; customer: { id: string; name: string; originNumber: string } | null; lastMessageAt: string | null; windowExpiresAt: string | null; windowOpen: boolean; unreadCount: number; lastMessage: { body: string | null; direction: string } | null };
 type Message = { id: string; direction: 'INBOUND' | 'OUTBOUND'; kind: string; body: string | null; status: string; createdAt: string; mediaMimeType?: string | null };
@@ -21,18 +21,31 @@ type Attachment = { uri: string; name: string; mimeType: string; size?: number }
 Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: true }) });
 const money = (value: number | string | null) => value == null ? 'Valor não informado' : Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const date = (value: string | null | undefined) => value ? new Date(value).toLocaleDateString('pt-BR') : '—';
+const monthKey = (value = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit' }).formatToParts(value);
+  return `${parts.find((part) => part.type === 'year')?.value}-${parts.find((part) => part.type === 'month')?.value}`;
+};
+const moveMonth = (value: string, offset: number) => {
+  const [year, month] = value.split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1 + offset, 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`;
+};
 
 export default function App() {
   const router = useRouter();
   const routeParams = useLocalSearchParams<{ tab?: string }>();
-  const tab = (['contatos', 'conversas', 'relatorio', 'alertas'] as string[]).includes(routeParams.tab || '')
+  const tab = (['conversas', 'chip1', 'chip2', 'relatorio', 'configuracoes'] as string[]).includes(routeParams.tab || '')
     ? routeParams.tab as Tab
-    : 'contatos';
+    : 'conversas';
   const setTab = (value: Tab) => router.setParams({ tab: value });
   const [server, setServer] = useState('');
   const [serverDraft, setServerDraft] = useState('');
+  const [serverSaved, setServerSaved] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
@@ -51,8 +64,9 @@ export default function App() {
   const [preparedMediaId, setPreparedMediaId] = useState('');
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [notificationPermission, setNotificationPermission] = useState('verificando');
-  const [due, setDue] = useState<Customer[]>([]);
   const [report, setReport] = useState<any>(null);
+  const [reportMonth, setReportMonth] = useState(monthKey());
+  const [paymentSearch, setPaymentSearch] = useState('');
   const [backupContent, setBackupContent] = useState('');
   const [backupFile, setBackupFile] = useState('');
   const [backupPreview, setBackupPreview] = useState<any>(null);
@@ -74,20 +88,27 @@ export default function App() {
       setCustomers([...(response.customers || []), ...rest.flatMap((page) => page.customers || [])]);
     } else setCustomers(response.customers || []);
   };
-  const loadConversations = async () => {
-    const response = await apiRequest<{ conversations: Conversation[] }>('/official/conversations?limit=50');
-    setConversations(response.conversations || []);
+  const loadConversations = async (): Promise<Conversation[]> => {
+    const all: Conversation[] = [];
+    let cursor = '';
+    do {
+      const query = new URLSearchParams({ limit: '50' });
+      if (search.trim()) query.set('search', search.trim());
+      if (cursor) query.set('cursor', cursor);
+      const response = await apiRequest<{ conversations: Conversation[]; nextCursor: string | null }>(`/official/conversations?${query}`);
+      all.push(...(response.conversations || []));
+      cursor = response.nextCursor || '';
+    } while (cursor);
+    setConversations(all);
+    return all;
   };
   const loadTemplates = async () => {
     try { const response = await apiRequest<{ templates: Template[] }>('/official/templates'); setTemplates(response.templates || []); }
     catch { setTemplates([]); }
   };
-  const loadReport = async () => {
-    const [dueResponse, reportResponse] = await Promise.all([
-      apiRequest<{ upcoming: Customer[]; overdue: Customer[] }>('/official/due?days=30&overdue=true'),
-      apiRequest<any>(`/official/report?month=${new Date().toISOString().slice(0, 7)}`)
-    ]);
-    setDue([...(dueResponse.overdue || []), ...(dueResponse.upcoming || [])]); setReport(reportResponse);
+  const loadReport = async (month = reportMonth) => {
+    const reportResponse = await apiRequest<any>(`/official/report?month=${month}`);
+    setReport(reportResponse);
   };
 
   const registerPush = async () => {
@@ -189,7 +210,8 @@ export default function App() {
   async function openConversationById(id: string) {
     setBusy('conversation'); setNotice('');
     try {
-      const item = conversations.find((value) => value.id === id);
+      const available = conversations.some((value) => value.id === id) ? conversations : await loadConversations();
+      const item = available.find((value) => value.id === id);
       const result = await apiRequest<{ messages: Message[]; windowOpen: boolean; windowExpiresAt: string | null }>(`/official/conversations/${id}/messages?limit=100`);
       await apiRequest(`/official/conversations/${id}/read`, { method: 'PATCH', body: JSON.stringify({}) });
       const savedDraft = user ? await getConversationDraft(user.id, id) : { text: '' };
@@ -231,12 +253,58 @@ export default function App() {
   };
 
   const migrateCustomer = async (customer: Customer) => {
-    Alert.alert('Migrar para o número oficial?', `Será enviado uma única vez o modelo aprovado de apresentação pelo número 1. Até a confirmação de entrega, este contato continua manual no número 2.`, [
+    Alert.alert('Conversar pelo Chip 1?', `Se já existe uma conversa aberta com o Chip 1, ela será liberada para uma resposta normal. Caso contrário, a migração usa uma única vez o modelo aprovado “aviso_novo_numero”. Até a confirmação, o contato continua manual no Chip 2.`, [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Enviar apresentação', onPress: () => { void (async () => {
+      { text: 'Continuar pelo Chip 1', onPress: () => { void (async () => {
         setBusy(customer.id); setNotice('');
-        try { await apiRequest(`/customers/${customer.id}/migrate`, { method: 'POST', body: JSON.stringify({}) }); setNotice('Apresentação enviada. O contato só muda para o canal oficial após a Meta confirmar a entrega.'); await loadCustomers(); await loadConversations(); }
+        try {
+          const result = await apiRequest<{ migration: { status: string }; message?: { id: string }; conversationId?: string; inWindow?: boolean }>(`/customers/${customer.id}/migrate`, { method: 'POST', body: JSON.stringify({}) });
+          await Promise.all([loadCustomers(), loadConversations()]);
+          if (result.inWindow && result.conversationId) await openConversationById(result.conversationId);
+          else setNotice(result.message ? 'Apresentação encaminhada pelo Chip 1; o canal oficial será liberado após a confirmação.' : 'Migração já iniciada. Aguardando confirmação antes de abrir pelo Chip 1.');
+        }
         catch (error: any) { setNotice(error.message || 'A migração não foi iniciada. Confira se o modelo foi aprovado.'); }
+        finally { setBusy(''); }
+      })(); } }
+    ]);
+  };
+
+  const saveServerAddress = async () => {
+    setBusy('server'); setServerSaved(false); setNotice('');
+    try {
+      await setServerUrl(serverDraft);
+      setServer(serverDraft.trim().replace(/\/$/, ''));
+      setServerSaved(true);
+      setNotice('Endereço do servidor salvo com sucesso neste aparelho.');
+    } catch (error: any) { setNotice(error.message || 'Não foi possível salvar o endereço.'); }
+    finally { setBusy(''); }
+  };
+
+  const changePassword = async () => {
+    if (newPassword !== confirmPassword) { setNotice('A confirmação da nova senha não confere.'); return; }
+    setBusy('password'); setNotice('');
+    try {
+      await apiRequest('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
+      await clearSession(); await clearDeviceId(); setUser(null); setSelected(null); setMessages([]);
+      setPassword(''); setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
+      setNotice('Senha alterada. Entre novamente com a nova senha.');
+    } catch (error: any) { setNotice(error.message || 'Não foi possível alterar a senha.'); }
+    finally { setBusy(''); }
+  };
+
+  const markCustomerPaid = (customer: Customer) => {
+    if (!customer.amount || Number(customer.amount) <= 0) { setNotice('Cadastre um valor positivo para este cliente antes de registrar o pagamento.'); return; }
+    Alert.alert('Confirmar pagamento?', `Registrar ${money(customer.amount)} para ${customer.name}, no vencimento ${date(customer.dueDate)}? Esta ação avança o próximo ciclo.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Confirmar pagamento', onPress: () => { void (async () => {
+        setBusy(`pay-${customer.id}`); setNotice('');
+        try {
+          const result = await apiRequest<{ duplicate?: boolean }>(`/official/customers/${customer.id}/pay`, {
+            method: 'POST', body: JSON.stringify({ amount: Number(customer.amount), dueDateReference: customer.dueDate })
+          });
+          setNotice(result.duplicate ? 'Este pagamento já estava registrado. Nenhum valor foi duplicado.' : `Pagamento de ${money(customer.amount)} registrado para ${customer.name}.`);
+          await Promise.all([loadCustomers(), loadReport(reportMonth)]);
+        } catch (error: any) { setNotice(error.message || 'Não foi possível registrar o pagamento.'); }
         finally { setBusy(''); }
       })(); } }
     ]);
@@ -360,29 +428,34 @@ export default function App() {
   if (loading) return <View style={styles.center}><ActivityIndicator size="large" color="#059669" /><Text style={styles.muted}>Carregando o app…</Text></View>;
   if (!user) return <SafeAreaView style={styles.safe}><StatusBar barStyle="dark-content" /><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.loginWrap}>
     <ScrollView contentContainerStyle={styles.loginCard} keyboardShouldPersistTaps="handled"><Text style={styles.brandMark}>CW</Text><Text style={styles.title}>Cobrança WhatsApp</Text><Text style={styles.muted}>Entre com sua conta para ver os contatos dos dois números.</Text>
-      <Text style={styles.label}>Endereço HTTPS do sistema (inclua /api)</Text><TextInput value={serverDraft} onChangeText={setServerDraft} autoCapitalize="none" keyboardType="url" placeholder="https://seu-dominio/api" style={styles.input} />
-      <Pressable style={styles.secondaryButton} onPress={() => { void (async () => { try { await setServerUrl(serverDraft); setServer(serverDraft.trim().replace(/\/$/, '')); setNotice('Endereço do servidor salvo com segurança neste aparelho.'); } catch (error: any) { setNotice(error.message); } })(); }}><Text style={styles.secondaryText}>Salvar endereço do servidor</Text></Pressable>
+      <Text style={styles.label}>Endereço do servidor (inclua /api)</Text><TextInput value={serverDraft} onChangeText={(value) => { setServerDraft(value); setServerSaved(false); }} autoCapitalize="none" keyboardType="url" placeholder="https://seu-dominio/api" style={styles.input} />
+      <Pressable disabled={busy === 'server'} style={styles.secondaryButton} onPress={() => void saveServerAddress()}><Text style={styles.secondaryText}>{busy === 'server' ? 'Salvando…' : 'Salvar endereço do servidor'}</Text></Pressable>
+      {serverSaved && <Text style={styles.successNotice}>✓ Endereço salvo com segurança neste aparelho.</Text>}
       <Text style={styles.label}>E-mail</Text><TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" style={styles.input} />
       <Text style={styles.label}>Senha</Text><TextInput value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" style={styles.input} />
       <Pressable disabled={busy === 'login'} onPress={() => void handleLogin()} style={styles.primaryButton}>{busy === 'login' ? <ActivityIndicator color="white" /> : <Text style={styles.primaryText}>Entrar</Text>}</Pressable>
       <Text style={styles.smallMuted}>Servidor: {server || 'ainda não configurado'}</Text>{notice ? <Text style={styles.notice}>{notice}</Text> : null}
     </ScrollView></KeyboardAvoidingView></SafeAreaView>;
 
-  return <SafeAreaView style={styles.safe}><StatusBar barStyle="dark-content" /><View style={styles.header}><View><Text style={styles.title}>Cobrança WhatsApp</Text><Text style={styles.muted}>{user.name} · número oficial 1</Text></View><Pressable onPress={() => void handleLogout()} style={styles.logout}><Text style={styles.secondaryText}>Sair</Text></Pressable></View>
+  const tabLabels: [Tab, string][] = [['conversas', 'Conversas'], ['chip1', 'Chip 1'], ['chip2', 'Chip 2'], ['relatorio', 'Relatório'], ['configuracoes', 'Configurações']];
+  const title = tabLabels.find(([key]) => key === tab)?.[1] || 'Conversas';
+  const visibleCustomers = customers.filter((customer) => customer.originNumber === (tab === 'chip1' ? 'ONE' : 'TWO'));
+  const openPaymentCustomers: Customer[] = (report?.openCustomers || []).filter((customer: Customer) =>
+    !paymentSearch.trim() || (customer.name + ' ' + customer.phone).toLowerCase().includes(paymentSearch.trim().toLowerCase())
+  );
+
+  return <SafeAreaView style={styles.safe}><StatusBar barStyle="dark-content" /><View style={styles.header}><View><Text style={styles.title}>{title}</Text><Text style={styles.muted}>{user.name} · {user.role === 'ADMIN' ? 'administrador' : 'operador'}</Text></View></View>
     {notice ? <Pressable onPress={() => setNotice('')} style={styles.noticeBox}><Text style={styles.notice}>{notice}</Text><Text style={styles.smallMuted}>Toque para fechar</Text></Pressable> : null}
-    <View style={styles.tabs}>{([['contatos', 'Contatos'], ['conversas', 'Conversas'], ['relatorio', 'Relatório'], ['alertas', 'Alertas']] as [Tab, string][]).map(([key, label]) => <Pressable key={key} onPress={() => { setTab(key); if (key === 'relatorio') void loadReport().catch((error) => setNotice(error.message)); if (key === 'alertas') void refreshNotificationPermission(); }} style={[styles.tab, tab === key && styles.tabActive]}><Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text></Pressable>)}</View>
-    {tab === 'contatos' && <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+    <View style={styles.tabs}>{tabLabels.map(([key, label]) => <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }} onPress={() => { setTab(key); if (key === 'relatorio') void loadReport(reportMonth).catch((error) => setNotice(error.message)); if (key === 'configuracoes') void refreshNotificationPermission(); if (key === 'conversas') void loadConversations().catch((error) => setNotice(error.message)); if (key === 'chip1' || key === 'chip2') void loadCustomers().catch((error) => setNotice(error.message)); }} style={[styles.tab, tab === key && styles.tabActive]}><Text numberOfLines={1} adjustsFontSizeToFit style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text></Pressable>)}</View>
+    {(tab === 'chip1' || tab === 'chip2') && <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      <Text style={styles.smallMuted}>{tab === 'chip1' ? 'Contatos com origem do Chip 1, número oficial.' : 'Contatos com origem do Chip 2, número manual de backup.'} · {visibleCustomers.length} contato(s)</Text>
       <View style={styles.searchRow}><TextInput placeholder="Buscar nome ou telefone" value={search} onChangeText={setSearch} style={[styles.input, styles.searchInput]} /><Pressable onPress={() => void loadCustomers()} style={styles.secondaryButton}><Text style={styles.secondaryText}>Buscar</Text></Pressable></View>
-      <Text style={styles.sectionTitle}>Backup completo de todos os contatos</Text><Text style={styles.smallMuted}>JSON restaura a base; CSV abre no Excel e preserva os telefones como texto.</Text>
-      <View style={styles.row}><Pressable disabled={!!busy} onPress={() => void exportBackup('json')} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>{busy === 'export-json' ? 'Gerando…' : 'Salvar / compartilhar JSON'}</Text></Pressable><Pressable disabled={!!busy} onPress={() => void exportBackup('csv')} style={styles.secondaryButton}><Text style={styles.secondaryText}>{busy === 'export-csv' ? 'Gerando…' : 'Excel / CSV'}</Text></Pressable></View>
-      <View style={styles.row}><Pressable disabled={!!busy} onPress={() => void chooseBackup()} style={styles.secondaryButton}><Text style={styles.secondaryText}>{busy === 'import' ? 'Conferindo…' : 'Escolher backup para importar'}</Text></Pressable></View>
-      {backupPreview && <View style={styles.preview}><Text style={styles.cardTitle}>{backupFile} · {backupPreview.total} registro(s)</Text><Text style={styles.smallMuted}>Criar: {backupPreview.create} · atualizar: {backupPreview.update} · ignorar: {backupPreview.skip} · conflito/erro: {backupPreview.conflict + backupPreview.invalid}</Text><Pressable onPress={() => void importBackup()} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>Importar após conferência</Text></Pressable></View>}
-      {customers.map((customer) => <View key={customer.id} style={styles.card}><View style={styles.cardHeader}><View style={{ flex: 1 }}><Text style={styles.cardTitle}>{customer.name}</Text><Text style={styles.muted}>{customer.phone}</Text></View><Text style={styles.badge}>{customer.originNumber === 'ONE' ? 'Origem 1' : customer.originNumber === 'TWO' ? 'Origem 2' : 'Origem ?'}</Text></View><Text style={styles.cardLine}>{money(customer.amount)} · vence {date(customer.dueDate)}</Text><Text style={styles.smallMuted}>Canal {customer.channel === 'OFFICIAL' ? 'oficial' : 'manual'} · migração {customer.migrationStatus || 'não migrado'}</Text><View style={styles.row}>{customer.originNumber === 'TWO' && customer.channel === 'MANUAL' ? customer.migrationStatus === 'PENDING' ? <Text style={styles.smallMuted}>Aguardando confirmação de entrega antes de abrir pelo número oficial.</Text> : <Pressable disabled={!!busy || customer.migrationStatus === 'FAILED'} onPress={() => migrateCustomer(customer)} style={styles.secondaryButton}><Text style={styles.secondaryText}>{customer.migrationStatus === 'FAILED' ? 'Migração falhou · revisar' : 'Migrar ao número 1'}</Text></Pressable> : customer.originNumber === 'UNKNOWN' ? <Text style={styles.smallMuted}>Confirme a origem deste contato antes de conversar pelo número oficial.</Text> : <Pressable disabled={!!busy} onPress={() => void openCustomer(customer)} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>{busy === customer.id ? 'Abrindo…' : 'Abrir conversa'}</Text></Pressable>}</View></View>)}
-      {!customers.length && <Text style={styles.muted}>Nenhum contato encontrado.</Text>}
+      {visibleCustomers.map((customer) => <View key={customer.id} style={styles.card}><View style={styles.cardHeader}><View style={{ flex: 1 }}><Text style={styles.cardTitle}>{customer.name}</Text><Text style={styles.muted}>{customer.phone}</Text></View><Text style={styles.badge}>{tab === 'chip1' ? 'Chip 1' : 'Chip 2'}</Text></View><Text style={styles.cardLine}>{money(customer.amount)} · vence {date(customer.dueDate)}</Text><Text style={styles.smallMuted}>Canal {customer.channel === 'OFFICIAL' ? 'oficial' : 'manual'} · migração {customer.migrationStatus || 'não migrado'}</Text><View style={styles.row}>{customer.originNumber === 'TWO' && customer.channel === 'MANUAL' ? customer.migrationStatus === 'PENDING' ? <Text style={styles.smallMuted}>Migração aguardando confirmação da API oficial do Chip 1.</Text> : <Pressable disabled={!!busy || customer.migrationStatus === 'FAILED'} onPress={() => migrateCustomer(customer)} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>{customer.migrationStatus === 'FAILED' ? 'Migração falhou · revisar' : 'Conversar pelo Chip 1'}</Text></Pressable> : <Pressable disabled={!!busy} onPress={() => void openCustomer(customer)} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>{busy === customer.id ? 'Abrindo…' : 'Abrir conversa'}</Text></Pressable>}</View></View>)}
+      {!visibleCustomers.length && <Text style={styles.muted}>Nenhum contato deste chip foi encontrado.</Text>}
     </ScrollView>}
 
     {tab === 'conversas' && <View style={styles.conversationLayout}>
-      {!selected ? <FlatList data={conversations} keyExtractor={(item) => item.id} refreshing={busy === 'conversation'} onRefresh={() => void loadConversations()} ListEmptyComponent={<Text style={styles.empty}>Não há conversas. Abra uma conversa pela lista de contatos.</Text>} renderItem={({ item }) => <Pressable onPress={() => void openConversationById(item.id)} style={styles.conversationRow}><View style={{ flex: 1 }}><Text style={styles.cardTitle}>{item.customer?.name || item.phone}</Text><Text style={styles.muted}>{item.lastMessage?.body || 'Conversa iniciada'}</Text></View>{item.unreadCount > 0 && <Text style={styles.badge}>{item.unreadCount} nova(s)</Text>}</Pressable>} /> : <KeyboardAvoidingView style={styles.thread} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {!selected ? <View style={styles.conversationLayout}><View style={styles.searchRow}><TextInput placeholder="Buscar conversa por nome ou telefone" value={search} onChangeText={setSearch} style={[styles.input, styles.searchInput]} /><Pressable onPress={() => void loadConversations()} style={styles.secondaryButton}><Text style={styles.secondaryText}>Buscar</Text></Pressable></View><FlatList data={conversations} keyExtractor={(item) => item.id} refreshing={busy === 'conversation'} onRefresh={() => void loadConversations()} ListEmptyComponent={<Text style={styles.empty}>Não há conversas no Chip 1.</Text>} renderItem={({ item }) => <Pressable onPress={() => void openConversationById(item.id)} style={styles.conversationRow}><View style={{ flex: 1 }}><Text style={styles.cardTitle}>{item.customer?.name || item.phone}</Text><Text numberOfLines={1} style={styles.muted}>{item.lastMessage?.body || 'Conversa iniciada'}</Text></View>{item.unreadCount > 0 && <Text style={styles.badge}>{item.unreadCount} nova(s)</Text>}</Pressable>} /></View> : <KeyboardAvoidingView style={styles.thread} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.threadHeader}><Pressable onPress={() => setSelected(null)}><Text style={styles.secondaryText}>‹ Conversas</Text></Pressable><Text style={styles.cardTitle}>{fullName}</Text><Text style={styles.smallMuted}>{selected.phone} · janela de 24h {selected.windowOpen ? 'aberta' : 'encerrada'}</Text></View>
         <ScrollView style={styles.messageList} contentContainerStyle={{ padding: 12 }}>{messages.map((message) => <View key={message.id} style={[styles.bubble, message.direction === 'OUTBOUND' ? styles.outgoing : styles.incoming]}><Text style={styles.bubbleText}>{message.body || `Mídia (${message.mediaMimeType || message.kind})`}</Text><Text style={styles.bubbleMeta}>{date(message.createdAt)} · {message.status}</Text></View>)}</ScrollView>
         {selected.windowOpen ? <><TextInput value={draft} onChangeText={updateDraft} editable={!sendUncertain && busy !== 'send'} multiline placeholder="Escreva uma resposta humana…" style={[styles.input, styles.replyBox]} /><View style={styles.row}><Pressable disabled={sendUncertain || !!busy} onPress={() => void chooseAttachment()} style={styles.secondaryButton}><Text style={styles.secondaryText}>Anexar foto ou arquivo</Text></Pressable>{attachment && <Text style={styles.smallMuted}>{attachment.name} · até 8 MiB</Text>}{preparedMediaId && !attachment && <Text style={styles.smallMuted}>Anexo pronto para reenvio seguro.</Text>}{attachment && <Pressable disabled={sendUncertain || !!busy} onPress={() => { setAttachment(null); setPreparedMediaId(''); setPendingRequestId(''); if (user && selected) void saveConversationDraft(user.id, selected.id, { text: draft }); }} style={styles.secondaryButton}><Text style={styles.secondaryText}>Remover anexo</Text></Pressable>}</View></> : <View style={{ padding: 10 }}><Text style={styles.smallMuted}>Janela encerrada. Escolha um modelo aprovado e preencha as variáveis.</Text><ScrollView horizontal><View style={styles.row}>{templates.map((item) => <Pressable key={item.key} disabled={sendUncertain || !!busy} onPress={() => chooseTemplate(item)} style={[styles.secondaryButton, templateKey === item.key && styles.selectedButton]}><Text style={styles.secondaryText}>{item.key}</Text></Pressable>)}</View></ScrollView>{activeTemplate?.parameters.map((parameter, index) => <TextInput key={`${activeTemplate.key}-${index}`} editable={!sendUncertain && busy !== 'send'} placeholder={parameter} value={templateParams[index] || ''} onChangeText={(value) => updateTemplateParameter(index, value)} style={styles.input} />)}{!templates.length && <Text style={styles.smallMuted}>Nenhum modelo aprovado está disponível.</Text>}</View>}
@@ -391,8 +464,22 @@ export default function App() {
       </KeyboardAvoidingView>}
     </View>}
 
-    {tab === 'relatorio' && <ScrollView contentContainerStyle={styles.content}><Text style={styles.sectionTitle}>Resumo do mês</Text>{report && <View style={styles.row}><View style={styles.metric}><Text style={styles.metricValue}>{report.paidCount ?? 0}</Text><Text style={styles.smallMuted}>pagamentos</Text></View><View style={styles.metric}><Text style={styles.metricValue}>{money(report.paidAmount ?? 0)}</Text><Text style={styles.smallMuted}>recebido</Text></View><View style={styles.metric}><Text style={styles.metricValue}>{report.pendingReplies ?? 0}</Text><Text style={styles.smallMuted}>respostas pendentes</Text></View></View>}<Text style={styles.sectionTitle}>Próximos vencimentos e atrasos (30 dias)</Text>{due.map((customer) => <View key={customer.id} style={styles.card}><Text style={styles.cardTitle}>{customer.name}</Text><Text style={styles.muted}>{date(customer.dueDate)} · {money(customer.amount)}</Text></View>)}</ScrollView>}
-    {tab === 'alertas' && <ScrollView contentContainerStyle={styles.content}><Text style={styles.sectionTitle}>Saúde dos alertas</Text><View style={styles.card}><Text style={styles.cardTitle}>Permissão do Android</Text><Text style={styles.muted}>Estado: {notificationPermission}</Text><Text style={styles.smallMuted}>O canal “Respostas do WhatsApp” usa importância máxima, som e vibração. A tela bloqueada recebe apenas um aviso genérico, sem dados do cliente.</Text></View><View style={styles.row}><Pressable onPress={() => void registerPush()} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>Verificar e registrar alertas</Text></Pressable><Pressable onPress={() => void Linking.openSettings()} style={styles.secondaryButton}><Text style={styles.secondaryText}>Abrir ajustes do app</Text></Pressable></View><View style={styles.card}><Text style={styles.cardTitle}>Teste no aparelho</Text><Text style={styles.smallMuted}>O teste envia uma notificação genérica ao dispositivo. Para validar com o app fechado, instale o APK e deixe o app em segundo plano; a parada forçada pelo Android pode suspender alertas.</Text><Pressable disabled={!!busy} onPress={() => void testPush()} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>{busy === 'test-push' ? 'Enviando teste…' : 'Enviar teste de alerta'}</Text></Pressable></View><View style={styles.card}><Text style={styles.cardTitle}>Bateria e notificações</Text><Text style={styles.smallMuted}>Se o alerta atrasar, em Ajustes do Android permita notificações para este app, retire a otimização de bateria e confira se o canal não está silencioso. Os nomes dos menus variam conforme o fabricante.</Text></View></ScrollView>}
+    {tab === 'relatorio' && <ScrollView contentContainerStyle={styles.content}>
+      <View style={styles.monthPicker}><Pressable onPress={() => { const next = moveMonth(reportMonth, -1); setReportMonth(next); void loadReport(next).catch((error) => setNotice(error.message)); }} style={styles.monthButton}><Text style={styles.secondaryText}>‹</Text></Pressable><Text style={styles.sectionTitle}>{reportMonth}</Text><Pressable onPress={() => { const next = moveMonth(reportMonth, 1); setReportMonth(next); void loadReport(next).catch((error) => setNotice(error.message)); }} style={styles.monthButton}><Text style={styles.secondaryText}>›</Text></Pressable><Pressable onPress={() => void loadReport().catch((error) => setNotice(error.message))} style={styles.secondaryButton}><Text style={styles.secondaryText}>Atualizar</Text></Pressable></View>
+      {report ? <><View style={styles.row}><View style={styles.metric}><Text style={styles.metricValue}>{report.payingCustomerCount ?? 0}</Text><Text style={styles.smallMuted}>clientes pagantes</Text></View><View style={styles.metric}><Text adjustsFontSizeToFit numberOfLines={1} style={styles.metricValue}>{money(report.paidAmount ?? 0)}</Text><Text style={styles.smallMuted}>recebido</Text></View><View style={styles.metric}><Text style={styles.metricValue}>{report.paidCount ?? 0}</Text><Text style={styles.smallMuted}>pagamentos</Text></View></View><Text style={styles.smallMuted}>Soma direta da tabela payments no período, alinhada ao financeiro.</Text>
+        <Text style={styles.sectionTitle}>Vencem hoje ({report.dueToday?.length || 0})</Text>{report.dueToday?.length ? report.dueToday.map((customer: Customer) => <View key={customer.id} style={styles.card}><Text style={styles.cardTitle}>{customer.name}</Text><Text style={styles.muted}>{money(customer.amount)} · {customer.phone}</Text>{user.role === 'ADMIN' && <Pressable disabled={!!busy} onPress={() => markCustomerPaid(customer)} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>{busy === 'pay-' + customer.id ? 'Registrando…' : 'Marcar como pago'}</Text></Pressable>}</View>) : <Text style={styles.smallMuted}>Nenhum vencimento para hoje.</Text>}
+        <Text style={styles.sectionTitle}>Vencidos ({report.overdueCustomers?.length || 0})</Text>{report.overdueCustomers?.length ? report.overdueCustomers.map((customer: Customer) => <View key={customer.id} style={styles.card}><Text style={styles.cardTitle}>{customer.name}</Text><Text style={styles.muted}>{date(customer.dueDate)} · {money(customer.amount)} · {customer.phone}</Text>{user.role === 'ADMIN' && <Pressable disabled={!!busy} onPress={() => markCustomerPaid(customer)} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>{busy === 'pay-' + customer.id ? 'Registrando…' : 'Marcar como pago'}</Text></Pressable>}</View>) : <Text style={styles.smallMuted}>Nenhum vencimento atrasado.</Text>}
+        <Text style={styles.sectionTitle}>Pagamentos do período ({report.paidPayments?.length || 0})</Text>{report.paidPayments?.map((payment: any) => <View key={payment.id} style={styles.card}><Text style={styles.cardTitle}>{payment.customer?.name || 'Cliente'}</Text><Text style={styles.muted}>{money(payment.amount)} · {date(payment.paidAt)}</Text><Text style={styles.smallMuted}>Registrado por {payment.recordedBy?.name || 'painel ou registro anterior'}</Text></View>)}
+        <Text style={styles.sectionTitle}>Registrar pagamento</Text><TextInput placeholder="Buscar cliente pelo nome ou telefone" value={paymentSearch} onChangeText={setPaymentSearch} style={styles.input} />{openPaymentCustomers.map((customer) => <View key={customer.id} style={styles.card}><Text style={styles.cardTitle}>{customer.name}</Text><Text style={styles.muted}>Vence {date(customer.dueDate)} · {money(customer.amount)}</Text>{user.role === 'ADMIN' ? <Pressable disabled={!!busy} onPress={() => markCustomerPaid(customer)} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>{busy === 'pay-' + customer.id ? 'Registrando…' : 'Marcar como pago'}</Text></Pressable> : <Text style={styles.smallMuted}>Somente administradores podem registrar pagamentos.</Text>}</View>)}</> : <Text style={styles.empty}>Carregando relatório…</Text>}
+    </ScrollView>}
+
+    {tab === 'configuracoes' && <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Text style={styles.sectionTitle}>Conta e servidor</Text><View style={styles.card}><Text style={styles.cardTitle}>{user.name}</Text><Text style={styles.muted}>{user.email} · perfil {user.role}</Text><Text style={styles.label}>Endereço do servidor (inclua /api)</Text><TextInput value={serverDraft} onChangeText={(value) => { setServerDraft(value); setServerSaved(false); }} autoCapitalize="none" keyboardType="url" placeholder="https://seu-dominio/api" style={styles.input} /><Pressable disabled={busy === 'server'} onPress={() => void saveServerAddress()} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>{busy === 'server' ? 'Salvando…' : 'Salvar endereço do servidor'}</Text></Pressable>{serverSaved && <Text style={styles.successNotice}>✓ Endereço salvo com sucesso neste aparelho.</Text>}<Text style={styles.smallMuted}>Servidor atual: {server || 'não configurado'}</Text></View>
+      <Text style={styles.sectionTitle}>Trocar senha</Text><View style={styles.card}><TextInput value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry placeholder="Senha atual" style={styles.input} /><TextInput value={newPassword} onChangeText={setNewPassword} secureTextEntry placeholder="Nova senha (mínimo 12 caracteres)" style={styles.input} /><TextInput value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry placeholder="Confirmar nova senha" style={styles.input} /><Pressable disabled={!!busy || !currentPassword || newPassword.length < 12} onPress={() => void changePassword()} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>{busy === 'password' ? 'Alterando…' : 'Alterar senha'}</Text></Pressable></View>
+      <View style={styles.row}><Pressable onPress={() => void handleLogout()} style={styles.secondaryButton}><Text style={styles.secondaryText}>Sair / trocar conta</Text></Pressable></View>
+      <Text style={styles.sectionTitle}>Backup de contatos</Text><View style={styles.card}><Text style={styles.cardTitle}>Backup completo de todos os contatos</Text><Text style={styles.smallMuted}>JSON restaura a base. CSV/Excel mantém os telefones como texto. A importação faz prévia e deduplicação, sem criar consentimento.</Text><View style={styles.row}><Pressable disabled={!!busy} onPress={() => void exportBackup('json')} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>{busy === 'export-json' ? 'Gerando…' : 'Exportar JSON'}</Text></Pressable><Pressable disabled={!!busy} onPress={() => void exportBackup('csv')} style={styles.secondaryButton}><Text style={styles.secondaryText}>{busy === 'export-csv' ? 'Gerando…' : 'Exportar CSV/Excel'}</Text></Pressable></View><Pressable disabled={!!busy} onPress={() => void chooseBackup()} style={styles.secondaryButton}><Text style={styles.secondaryText}>{busy === 'import' ? 'Conferindo…' : 'Importar backup'}</Text></Pressable>{backupPreview && <View style={styles.preview}><Text style={styles.cardTitle}>{backupFile} · {backupPreview.total} registro(s)</Text><Text style={styles.smallMuted}>Criar: {backupPreview.create} · atualizar: {backupPreview.update} · ignorar: {backupPreview.skip} · conflito/erro: {backupPreview.conflict + backupPreview.invalid}</Text><Pressable onPress={() => void importBackup()} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>Importar após conferência</Text></Pressable></View>}</View>
+      <Text style={styles.sectionTitle}>Alertas e saúde do app</Text><View style={styles.card}><Text style={styles.cardTitle}>Permissão de notificação</Text><Text style={styles.muted}>Estado: {notificationPermission}</Text><Text style={styles.smallMuted}>O canal “Respostas do WhatsApp” tem prioridade alta, som e vibração. Na tela bloqueada o conteúdo é genérico.</Text><Text style={styles.smallMuted}>Push FCM está indisponível até configurar o Firebase no app e no servidor; não há envio de alerta ativo sem essa configuração.</Text></View><View style={styles.row}><Pressable onPress={() => void registerPush()} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>Verificar notificações</Text></Pressable><Pressable onPress={() => void Linking.openSettings()} style={styles.secondaryButton}><Text style={styles.secondaryText}>Abrir ajustes do app</Text></Pressable></View><View style={styles.card}><Text style={styles.cardTitle}>Bateria, tela cheia e teste</Text><Text style={styles.smallMuted}>Nos ajustes do Android, permita notificações e atividade em segundo plano ou remova a otimização de bateria. A tela cheia não é forçada: os alertas aparecem na central do Android.</Text><Pressable disabled={!!busy} onPress={() => void testPush()} style={styles.primaryButtonSmall}><Text style={styles.primaryText}>{busy === 'test-push' ? 'Enviando teste…' : 'Testar alerta'}</Text></Pressable><Text style={styles.smallMuted}>O teste depende do Firebase/FCM e deste aparelho registrado.</Text></View>
+    </ScrollView>}
     <View style={styles.footer}><Text style={styles.smallMuted}>Respostas são sempre humanas. O app não responde clientes automaticamente.</Text></View>
   </SafeAreaView>;
 }
@@ -402,6 +489,6 @@ const styles = StyleSheet.create({
   loginWrap: { flex: 1, justifyContent: 'center' }, loginCard: { padding: 24, gap: 12 }, brandMark: { width: 56, height: 56, borderRadius: 18, overflow: 'hidden', textAlign: 'center', textAlignVertical: 'center', fontSize: 20, fontWeight: '800', color: 'white', backgroundColor: '#059669', paddingTop: 16 },
   title: { color: '#0f172a', fontSize: 21, fontWeight: '800' }, muted: { color: '#64748b', fontSize: 13, marginTop: 3 }, smallMuted: { color: '#64748b', fontSize: 11, marginTop: 4 }, label: { color: '#334155', fontSize: 12, fontWeight: '700', marginTop: 8 }, input: { minHeight: 44, borderColor: '#cbd5e1', borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, color: '#0f172a', backgroundColor: 'white', fontSize: 14 },
   primaryButton: { alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 12, backgroundColor: '#059669', marginTop: 8, paddingHorizontal: 16 }, primaryButtonSmall: { alignItems: 'center', justifyContent: 'center', minHeight: 40, borderRadius: 11, backgroundColor: '#059669', paddingHorizontal: 13, marginTop: 8 }, primaryText: { color: 'white', fontWeight: '800', fontSize: 13 }, secondaryButton: { alignItems: 'center', justifyContent: 'center', minHeight: 42, borderRadius: 11, paddingHorizontal: 12, borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: 'white', marginTop: 8 }, secondaryText: { color: '#334155', fontWeight: '700', fontSize: 12 },
-  header: { paddingHorizontal: 16, paddingVertical: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderBottomWidth: 1, borderColor: '#e2e8f0', backgroundColor: 'white' }, logout: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 10, backgroundColor: '#f1f5f9' }, notice: { color: '#7c2d12', fontSize: 12, lineHeight: 18 }, noticeBox: { margin: 10, padding: 10, borderRadius: 12, backgroundColor: '#fff7ed', borderWidth: 1, borderColor: '#fed7aa' }, tabs: { flexDirection: 'row', padding: 8, gap: 8, backgroundColor: 'white' }, tab: { flex: 1, alignItems: 'center', padding: 10, borderRadius: 10 }, tabActive: { backgroundColor: '#d1fae5' }, tabText: { color: '#64748b', fontSize: 12, fontWeight: '700' }, tabTextActive: { color: '#047857' }, content: { padding: 12, gap: 10, paddingBottom: 24 }, searchRow: { flexDirection: 'row', gap: 8, alignItems: 'center' }, searchInput: { flex: 1 }, row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }, sectionTitle: { color: '#0f172a', fontWeight: '800', fontSize: 16, marginTop: 10 }, card: { borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0', backgroundColor: 'white', padding: 13, gap: 4 }, cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 }, cardTitle: { color: '#0f172a', fontSize: 14, fontWeight: '800' }, cardLine: { color: '#334155', fontSize: 12, marginTop: 4 }, badge: { borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5, overflow: 'hidden', backgroundColor: '#ecfdf5', color: '#047857', fontSize: 10, fontWeight: '800' }, preview: { borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#fde68a', backgroundColor: '#fffbeb', gap: 6 },
+  header: { paddingHorizontal: 16, paddingVertical: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderBottomWidth: 1, borderColor: '#e2e8f0', backgroundColor: 'white' }, logout: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 10, backgroundColor: '#f1f5f9' }, notice: { color: '#7c2d12', fontSize: 12, lineHeight: 18 }, noticeBox: { margin: 10, padding: 10, borderRadius: 12, backgroundColor: '#fff7ed', borderWidth: 1, borderColor: '#fed7aa' }, successNotice: { color: '#047857', fontSize: 12, fontWeight: '700', paddingVertical: 6 }, tabs: { flexDirection: 'row', padding: 4, gap: 2, backgroundColor: 'white' }, tab: { flex: 1, minWidth: 0, alignItems: 'center', paddingHorizontal: 3, paddingVertical: 10, borderRadius: 8 }, tabActive: { backgroundColor: '#d1fae5' }, tabText: { color: '#64748b', fontSize: 10, fontWeight: '700' }, tabTextActive: { color: '#047857' }, content: { padding: 12, gap: 10, paddingBottom: 24 }, searchRow: { flexDirection: 'row', gap: 8, alignItems: 'center' }, searchInput: { flex: 1 }, row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }, monthPicker: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, monthButton: { minWidth: 38, minHeight: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: 'white', borderWidth: 1, borderColor: '#cbd5e1' }, sectionTitle: { color: '#0f172a', fontWeight: '800', fontSize: 16, marginTop: 10 }, card: { borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0', backgroundColor: 'white', padding: 13, gap: 4 }, cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 }, cardTitle: { color: '#0f172a', fontSize: 14, fontWeight: '800' }, cardLine: { color: '#334155', fontSize: 12, marginTop: 4 }, badge: { borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5, overflow: 'hidden', backgroundColor: '#ecfdf5', color: '#047857', fontSize: 10, fontWeight: '800' }, preview: { borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#fde68a', backgroundColor: '#fffbeb', gap: 6 },
   conversationLayout: { flex: 1 }, conversationRow: { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1, borderColor: '#e2e8f0', backgroundColor: 'white' }, empty: { padding: 28, textAlign: 'center', color: '#64748b' }, thread: { flex: 1, padding: 10 }, threadHeader: { padding: 8, gap: 4, borderBottomWidth: 1, borderColor: '#e2e8f0' }, messageList: { flex: 1, marginVertical: 6, borderRadius: 12, backgroundColor: '#f1f5f9' }, bubble: { maxWidth: '88%', padding: 10, borderRadius: 12, marginBottom: 8 }, outgoing: { alignSelf: 'flex-end', backgroundColor: '#d1fae5' }, incoming: { alignSelf: 'flex-start', backgroundColor: 'white' }, bubbleText: { color: '#0f172a', fontSize: 13 }, bubbleMeta: { color: '#64748b', fontSize: 9, textAlign: 'right', marginTop: 5 }, replyBox: { minHeight: 72, textAlignVertical: 'top' }, selectedButton: { borderColor: '#059669', backgroundColor: '#ecfdf5' }, metric: { flex: 1, padding: 12, borderRadius: 12, alignItems: 'center', backgroundColor: 'white', borderWidth: 1, borderColor: '#e2e8f0' }, metricValue: { color: '#047857', fontSize: 20, fontWeight: '800' }, footer: { padding: 10, alignItems: 'center', backgroundColor: 'white', borderTopWidth: 1, borderColor: '#e2e8f0' }
 });
