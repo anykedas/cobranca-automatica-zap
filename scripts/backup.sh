@@ -35,39 +35,21 @@ if ! docker inspect cobranca_backend >/dev/null 2>&1; then
 fi
 
 BACKEND_RUNNING=$(docker inspect --format '{{.State.Running}}' cobranca_backend)
-if [ "$BACKEND_RUNNING" = "true" ]; then
-  set +e
-  docker exec cobranca_backend test -d /data/media >/dev/null 2>&1
-  MEDIA_DIR_STATUS=$?
-  set -e
-  case "$MEDIA_DIR_STATUS" in
-    0)
-      docker exec --user 0 cobranca_backend tar -czf - -C /data/media . > "${TEMP_DIR}/media.tar.gz"
-      ;;
-    1)
-      # Instalações antigas em que o backend está acessível, mas o diretório
-      # ainda não existe, podem armazenar um arquivo de mídia vazio válido.
-      tar -czf "${TEMP_DIR}/media.tar.gz" --files-from=/dev/null
-      ;;
-    *)
-      echo "Não foi possível verificar /data/media no backend. Backup interrompido."
-      exit 1
-      ;;
-  esac
-else
-  MEDIA_VOLUME=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data/media"}}{{.Name}}{{end}}{{end}}' cobranca_backend)
-  if [ -z "$MEDIA_VOLUME" ] || ! docker volume inspect "$MEDIA_VOLUME" >/dev/null 2>&1; then
-    echo "Backend parado e volume de mídia indisponível; backup interrompido sem criar arquivo vazio."
-    exit 1
-  fi
-  # UID 1000 corresponde ao usuário node, dono do volume em modo 0700. O helper
-  # só monta a mídia, somente leitura e sem rede/credenciais/capabilities.
-  docker run --rm --network none --read-only --cap-drop ALL \
-    --user 1000:1000 \
-    --security-opt no-new-privileges:true \
-    --volume "${MEDIA_VOLUME}:/data/media:ro" \
-    --entrypoint tar postgres:16-alpine -czf - -C /data/media . > "${TEMP_DIR}/media.tar.gz"
+MEDIA_VOLUME=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data/media"}}{{.Name}}{{end}}{{end}}' cobranca_backend)
+if [ -z "$MEDIA_VOLUME" ] || ! docker volume inspect "$MEDIA_VOLUME" >/dev/null 2>&1; then
+  echo "Volume persistente de mídia indisponível; backup interrompido sem criar arquivo vazio."
+  exit 1
 fi
+# Read the named volume through a restricted helper in both states. The running
+# backend drops DAC capabilities, so even root inside that container cannot
+# traverse its mode-0700 media directory. UID 1000 owns the volume. The helper
+# mounts it read-only and has no network, credentials, or Linux capabilities.
+echo "Backend em execução: ${BACKEND_RUNNING}; leitura do volume em helper isolado."
+docker run --rm --network none --read-only --cap-drop ALL \
+  --user 1000:1000 \
+  --security-opt no-new-privileges:true \
+  --volume "${MEDIA_VOLUME}:/data/media:ro" \
+  --entrypoint tar postgres:16-alpine -czf - -C /data/media . > "${TEMP_DIR}/media.tar.gz"
 test -s "${TEMP_DIR}/media.tar.gz"
 
 echo "[3/3] Compactando banco e mídia, sem incluir credenciais..."
