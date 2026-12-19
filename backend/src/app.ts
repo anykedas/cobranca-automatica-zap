@@ -19,7 +19,9 @@ export function createApp() {
         callback(null, true);
         return;
       }
-      callback(new Error('Origem não autorizada pela política CORS.'));
+      const corsError = new Error('Origem não autorizada pela política CORS.') as Error & { status?: number };
+      corsError.status = 403;
+      callback(corsError);
     },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Hub-Signature-256', 'X-Client-App'],
