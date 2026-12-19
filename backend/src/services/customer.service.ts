@@ -30,6 +30,14 @@ export interface CreateCustomerDTO {
   channel?: 'MANUAL' | 'OFFICIAL';
 }
 
+export class DuplicateCustomerPhoneError extends Error {
+  readonly status = 409;
+  readonly code = 'DUPLICATE_PHONE';
+  constructor() {
+    super('Este telefone já está cadastrado. Consulte os dois chips e revise o cliente existente antes de criar outro.');
+  }
+}
+
 export class CustomerService {
   /**
    * Lista clientes com filtros avançados, busca e paginação
@@ -139,7 +147,8 @@ export class CustomerService {
           },
           payments: {
             take: 1,
-            orderBy: { paidAt: 'desc' }
+            orderBy: { paidAt: 'desc' },
+            include: { recordedBy: { select: { name: true } } }
           },
           messages: {
             take: 1,
@@ -428,7 +437,7 @@ export class CustomerService {
   /**
    * Cadastra novo cliente
    */
-  async createCustomer(data: CreateCustomerDTO) {
+  async createCustomer(data: CreateCustomerDTO, actorUserId: string, source = 'WEB') {
     // O contato manual não depende de uma instância WhatsApp cadastrada.
     const cleanPhone = this.normalizePhone(data.phone);
     if (cleanPhone.length < 10) {
@@ -437,8 +446,15 @@ export class CustomerService {
 
     const dueDate = normalizeDateToNoonUtc(data.dueDate);
 
-    const officialAccount = await prisma.whatsAppAccount.findUnique({ where: { scope: 'ONE' }, select: { active: true } });
-    return await prisma.customer.create({
+    return prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${cleanPhone})::bigint)`;
+      const duplicate = await tx.customer.findFirst({
+        where: { OR: [{ normalizedPhone: cleanPhone }, { phone: cleanPhone }] },
+        select: { id: true, name: true, originNumber: true }
+      });
+      if (duplicate) throw new DuplicateCustomerPhoneError();
+      const officialAccount = await tx.whatsAppAccount.findUnique({ where: { scope: 'ONE' }, select: { active: true } });
+      const customer = await tx.customer.create({
       data: {
         name: data.name.trim(),
         phone: cleanPhone,
@@ -459,24 +475,32 @@ export class CustomerService {
           select: { id: true, name: true, status: true, phone: true }
         }
       }
+      });
+      await tx.customerAudit.create({ data: {
+        customerId: customer.id, actorUserId, action: 'CREATE', source,
+        changedFields: ['name', 'phone', 'amount', 'dueDate', 'recurrence', 'originNumber', 'notes', 'customMessage', 'status']
+      } });
+      return customer;
     });
   }
 
   /**
    * Atualiza dados do cliente
    */
-  async updateCustomer(id: string, data: Partial<CreateCustomerDTO>) {
-    const existing = await prisma.customer.findUnique({ where: { id } });
-    if (!existing) {
-      throw new Error('Cliente não encontrado para atualização.');
-    }
-
-    const cleanPhone = data.phone ? this.normalizePhone(data.phone) : existing.phone;
-
+  async updateCustomer(id: string, data: Partial<CreateCustomerDTO>, actorUserId: string, source = 'WEB') {
+    const cleanPhone = data.phone ? this.normalizePhone(data.phone) : undefined;
     return await prisma.$transaction(async (tx) => {
+      if (cleanPhone) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${cleanPhone})::bigint)`;
       await tx.$queryRaw`SELECT "id" FROM "customers" WHERE "id" = ${id} FOR UPDATE`;
       const current = await tx.customer.findUnique({ where: { id } });
       if (!current) throw new Error('Cliente não encontrado para atualização.');
+      if (cleanPhone && cleanPhone !== (current.normalizedPhone || current.phone)) {
+        const duplicate = await tx.customer.findFirst({
+          where: { id: { not: id }, OR: [{ normalizedPhone: cleanPhone }, { phone: cleanPhone }] },
+          select: { id: true, name: true, originNumber: true }
+        });
+        if (duplicate) throw new DuplicateCustomerPhoneError();
+      }
       const officialAccount = await tx.whatsAppAccount.findUnique({ where: { scope: 'ONE' }, select: { active: true } });
       const nextOrigin = data.originNumber || current.originNumber;
       const nextChannel = nextOrigin === 'ONE' && officialAccount?.active
@@ -488,8 +512,8 @@ export class CustomerService {
         where: { id },
         data: {
         ...(data.name ? { name: data.name.trim() } : {}),
-        ...(data.phone ? { phone: cleanPhone } : {}),
-        ...(data.phone ? { normalizedPhone: cleanPhone } : {}),
+        ...(cleanPhone ? { phone: cleanPhone } : {}),
+        ...(cleanPhone ? { normalizedPhone: cleanPhone } : {}),
         ...(data.dueDate ? { dueDate: normalizeDateToNoonUtc(data.dueDate) } : {}),
         ...(data.recurrence ? { recurrence: data.recurrence } : {}),
         ...(data.amount !== undefined ? { amount: data.amount ? Number(data.amount) : null } : {}),
@@ -507,18 +531,32 @@ export class CustomerService {
         where: { customerId: id, status: 'QUEUED' },
         data: { status: 'FAILED', lastErrorCode: 'CUSTOMER_CHANGED', lastError: 'Cadastro alterado antes do envio; revise o próximo ciclo.' }
       });
+      const candidateValues: Record<string, unknown> = {
+        name: data.name?.trim(), phone: cleanPhone,
+        dueDate: data.dueDate ? normalizeDateToNoonUtc(data.dueDate) : undefined,
+        recurrence: data.recurrence, amount: data.amount === undefined ? undefined : data.amount,
+        customMessage: data.customMessage === undefined ? undefined : data.customMessage?.trim() || null,
+        status: data.status, notes: data.notes === undefined ? undefined : data.notes?.trim() || null,
+        originNumber: data.originNumber, whatsappId: data.whatsappId
+      };
+      const changedFields = Object.entries(candidateValues).filter(([key, nextValue]) => nextValue !== undefined &&
+        JSON.stringify(nextValue) !== JSON.stringify(key === 'amount' ? (current.amount === null ? null : Number(current.amount)) : (current as any)[key])).map(([key]) => key);
+      if (updated.channel !== current.channel) changedFields.push('channel');
+      if (updated.migrationStatus !== current.migrationStatus) changedFields.push('migrationStatus');
+      if (changedFields.length) await tx.customerAudit.create({ data: { customerId: id, actorUserId, action: 'UPDATE', source, changedFields } });
       return updated;
     });
   }
 
-  async setConsent(id: string, action: 'OPT_IN' | 'OPT_OUT', source: string) {
-    const cleanSource = source.trim().slice(0, 120);
+  async setConsent(id: string, action: 'OPT_IN' | 'OPT_OUT', consentSource: string, actorUserId: string, source = 'WEB') {
+    const cleanSource = consentSource.trim().slice(0, 120);
     if (!cleanSource) throw new Error('Informe como o consentimento foi registrado.');
     return prisma.$transaction(async (tx) => {
       const customer = await tx.customer.findUnique({ where: { id } });
       if (!customer) throw new Error('Cliente não encontrado.');
       if (action === 'OPT_IN') {
         const updated = await tx.customer.update({ where: { id }, data: { optInAt: new Date(), optInSource: cleanSource, optOutAt: null, optOutSource: null } });
+        await tx.customerAudit.create({ data: { customerId: id, actorUserId, action: 'CONSENT_OPT_IN', source, changedFields: ['optInAt', 'optInSource', 'optOutAt', 'optOutSource'] } });
         return updated;
       }
       const now = new Date();
@@ -527,6 +565,7 @@ export class CustomerService {
         where: { customerId: id, status: 'QUEUED' },
         data: { status: 'CANCELLED_OPTOUT', lastErrorCode: 'OPT_OUT', lastError: 'Cancelado: cliente registrou opt-out.' }
       });
+      await tx.customerAudit.create({ data: { customerId: id, actorUserId, action: 'CONSENT_OPT_OUT', source, changedFields: ['optOutAt', 'optOutSource'] } });
       return updated;
     });
   }
@@ -534,7 +573,7 @@ export class CustomerService {
   /**
    * Exclui cliente
    */
-  async deleteCustomer(id: string) {
+  async deleteCustomer(id: string, actorUserId: string, source = 'WEB') {
     const existing = await prisma.customer.findUnique({
       where: { id },
       include: { _count: { select: { payments: true, messages: true, billingLogs: true, dispatches: true, conversations: true } } }
@@ -548,8 +587,9 @@ export class CustomerService {
       throw conflict;
     }
 
-    return await prisma.customer.delete({
-      where: { id }
+    return prisma.$transaction(async (tx) => {
+      await tx.customerAudit.create({ data: { customerId: id, actorUserId, action: 'DELETE', source, changedFields: ['*'] } });
+      return tx.customer.delete({ where: { id } });
     });
   }
 

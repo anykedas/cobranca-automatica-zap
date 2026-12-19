@@ -22,7 +22,7 @@ export function createApp() {
       callback(new Error('Origem não autorizada pela política CORS.'));
     },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Hub-Signature-256'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Hub-Signature-256', 'X-Client-App'],
     credentials: false
   }));
 

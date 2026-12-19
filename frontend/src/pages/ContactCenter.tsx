@@ -35,7 +35,7 @@ const phoneDigits = (phone: string) => {
   return digits;
 };
 const whatsappDesktopUrl = (phone: string, message: string) => 'whatsapp://send?phone=' + phoneDigits(phone) + '&text=' + encodeURIComponent(message);
-const DEFAULT_MESSAGE = 'Ol?, {nome}! Tudo bem?\n\nEstou entrando em contato para informar que meu n?mero anterior foi bloqueado e, por isso, estou utilizando este novo n?mero para continuar nosso atendimento.\n\nA partir de agora, este ser? meu n?mero de contato. Pe?o, por gentileza, que salve este n?mero na sua agenda para facilitar nossas pr?ximas conversas.\n\nQualquer d?vida ou necessidade, pode falar comigo por aqui.\n\nObrigado pela compreens?o!';
+const DEFAULT_MESSAGE = 'Olá {nome}! Tudo bem?\n\nEstou entrando em contato para informar que meu número anterior foi bloqueado e, por isso, estou utilizando este novo número para continuar nosso atendimento.\n\nA partir de agora, este será meu número de contato. Peço, por gentileza, que salve este número na sua agenda para facilitar nossas próximas conversas.\n\nQualquer dúvida ou necessidade, pode falar comigo por aqui.\n\nObrigado pela compreensão!';
 
 export const ContactCenter: React.FC<{ onNavigateToOfficial?: (customerId: string) => void }> = ({ onNavigateToOfficial }) => {
   const [items, setItems] = useState<ContactItem[]>([]);
@@ -47,6 +47,7 @@ export const ContactCenter: React.FC<{ onNavigateToOfficial?: (customerId: strin
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [savingTemplate, setSavingTemplate] = useState(false);
   const [canInstall, setCanInstall] = useState(!!(window as any).__pwaInstallPrompt);
 
   const refresh = async () => {
@@ -56,9 +57,23 @@ export const ContactCenter: React.FC<{ onNavigateToOfficial?: (customerId: strin
   };
 
   useEffect(() => {
-    refresh().catch(() => setNotice('Não foi possível carregar os contatos. Verifique sua conexão.'))
+    Promise.all([refresh(), api.get('/settings').then((response) => {
+      const shared = response.data.settings?.find((item: { key: string }) => item.key === 'CONTACT_CENTER_MESSAGE')?.value;
+      if (shared) { setMessageTemplate(shared); localStorage.setItem('contact_center_message_template', shared); }
+    })]).catch(() => setNotice('Não foi possível carregar os contatos. Verifique sua conexão.'))
       .finally(() => setLoading(false));
   }, []);
+
+  const saveMessageTemplate = async () => {
+    setSavingTemplate(true);
+    try {
+      await api.put('/settings', { CONTACT_CENTER_MESSAGE: messageTemplate });
+      localStorage.setItem('contact_center_message_template', messageTemplate);
+      setNotice('Mensagem padrão salva no servidor para os dispositivos conectados.');
+    } catch (error: any) {
+      setNotice(error.response?.data?.error || 'Não foi possível salvar a mensagem padrão.');
+    } finally { setSavingTemplate(false); }
+  };
 
   useEffect(() => {
     localStorage.setItem('contact_center_mode', mode);
@@ -210,6 +225,7 @@ export const ContactCenter: React.FC<{ onNavigateToOfficial?: (customerId: strin
           aria-label="Mensagem padr?o enviada pr?-preenchida ao abrir o WhatsApp"
           className="mt-3 w-full resize-y rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm leading-relaxed text-slate-700 outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-2 focus:ring-emerald-100"
         />
+        <button onClick={() => void saveMessageTemplate()} disabled={savingTemplate} className="mt-3 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60">{savingTemplate ? 'Salvando…' : 'Salvar mensagem para o sistema'}</button>
         <p className="mt-2 text-[11px] text-slate-400">A mensagem n?o ? enviada automaticamente. No WhatsApp Desktop, confira o texto e clique em Enviar.</p>
       </section>
 

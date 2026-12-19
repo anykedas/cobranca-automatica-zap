@@ -86,6 +86,7 @@ export async function apiRequest<T = any>(path: string, options: RequestInit = {
   if (!base) throw new Error('Configure o endereço HTTPS do servidor antes de entrar.');
   let accessToken = await storage.getItem(ACCESS_KEY);
   const headers = new Headers(options.headers);
+  headers.set('X-Client-App', 'MOBILE');
   if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
   let response = await fetch(`${base}${path}`, { ...options, headers });

@@ -5,7 +5,7 @@ import { z } from 'zod';
 const updateSettingsSchema = z.record(z.string(), z.string());
 const PUBLIC_SETTING_KEYS = new Set([
   'DEFAULT_MESSAGE_BEFORE', 'DEFAULT_MESSAGE_DUE', 'DEFAULT_MESSAGE_AFTER',
-  'PIX_KEY', 'COMPANY_NAME', 'PAYMENT_LINK'
+  'PIX_KEY', 'COMPANY_NAME', 'PAYMENT_LINK', 'CONTACT_CENTER_MESSAGE'
 ]);
 
 export class SettingsController {

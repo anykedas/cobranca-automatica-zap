@@ -87,8 +87,31 @@ async function sendFcm(payload: FcmPayload): Promise<FcmResult> {
     status = `${data.error?.status || ''} ${data.error?.details?.map((detail) => detail.errorCode || '').join(' ')}`;
   } catch { /* response details are intentionally discarded */ }
   if (/UNREGISTERED|NOT_FOUND/.test(status)) return { ok: false, code: 'FCM_UNREGISTERED', transient: false, unregistered: true };
+  if (response.status === 401 || response.status === 403) return { ok: false, code: 'FCM_AUTH_REJECTED', transient: false };
   if (response.status === 429 || response.status >= 500) return { ok: false, code: 'FCM_TEMPORARY_FAILURE', transient: true };
   return { ok: false, code: 'FCM_REJECTED', transient: false };
+}
+
+export async function getPushStatus(userId: string) {
+  const [activeDevices, credentialsPresent] = await Promise.all([
+    prisma.device.count({ where: { userId, disabledAt: null } }),
+    Promise.resolve(Boolean(config.googleCredentialsFile && existsSync(config.googleCredentialsFile)))
+  ]);
+  return { configured: Boolean(config.fcmProjectId && credentialsPresent), activeDevices, credentialsPresent };
+}
+
+export async function validateFcmConfiguration() {
+  if (!senderOverride && (!config.fcmProjectId || !config.googleCredentialsFile || !existsSync(config.googleCredentialsFile))) {
+    return { configured: false, authenticationAccepted: false, validateOnly: true, status: 'FCM_NOT_CONFIGURED' };
+  }
+  const result = await sendFcm({ token: 'fcm-validation-only-never-delivered', title: 'Validação', body: 'Validação sem entrega.', data: { type: 'VALIDATION_ONLY' }, validateOnly: true });
+  if (result.ok) return { configured: true, authenticationAccepted: true, validateOnly: true, status: 'VALIDATED' };
+  return {
+    configured: true,
+    authenticationAccepted: result.code !== 'FCM_AUTH_REJECTED' && result.code !== 'FCM_NOT_CONFIGURED' && result.code !== 'FCM_CREDENTIALS_UNAVAILABLE' && result.code !== 'FCM_CREDENTIALS_INVALID' && result.code !== 'FCM_OAUTH_FAILED' && result.code !== 'FCM_OAUTH_INVALID',
+    validateOnly: true,
+    status: result.code
+  };
 }
 
 export function setFcmSenderForTests(sender: FcmSender | null): void {
