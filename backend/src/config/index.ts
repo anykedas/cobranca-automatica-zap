@@ -25,6 +25,14 @@ if (metaTransport !== 'mock' && metaTransport !== 'live') {
   throw new Error('META_TRANSPORT deve ser mock ou live.');
 }
 const publicBaseUrl = process.env.PUBLIC_BASE_URL || '';
+// A origem do próprio sistema (painel web) é sempre permitida no CORS:
+// sem isto, trocar o domínio derruba o login web com "Origem não autorizada".
+if (publicBaseUrl) {
+  try {
+    const publicOrigin = new URL(publicBaseUrl).origin;
+    if (!corsOrigins.includes(publicOrigin)) corsOrigins.push(publicOrigin);
+  } catch { /* validação abaixo reporta PUBLIC_BASE_URL inválida */ }
+}
 if (publicBaseUrl) {
   try {
     const publicUrl = new URL(publicBaseUrl);
