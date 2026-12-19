@@ -44,5 +44,5 @@ Atualizado em 18/12/2026. A referência para clientes, cobranças, pagamentos, d
 - [x] Histórico e baixa idempotente; relatório conferido contra `payments`.
 - [x] Configurações de servidor/conta/Meta/webhook/templates/alertas/backup de contatos documentadas e disponíveis no app dentro dos papéis da API.
 - [x] Exclusões e razões explicitadas para decisão do Rosano.
-- [ ] Testes somente em PostgreSQL descartável; deploy em modo simulação; cliente de teste VPS removido e contagens reais conferidas (registrar evidência final em `STATUS-EXECUCAO.md`).
-- [ ] APK EAS final único inclui Firebase Android config; chave de serviço mantida fora do APK e protegida no VPS (registrar hash/tamanho/build em `STATUS-EXECUCAO.md`).
+- [x] Testes em PostgreSQL descartável; deploy em simulação; fixture VPS criada/editada/removida; clientes/pagamentos reais preservados e contagens conferidas em `STATUS-EXECUCAO.md`.
+- [x] APK EAS final único inclui Firebase Android config; chave de serviço fora do Git/APK e protegida no VPS; build, tamanho e SHA-256 em `STATUS-EXECUCAO.md`.
