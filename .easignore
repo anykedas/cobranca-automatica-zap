@@ -1,0 +1,66 @@
+# EAS reads .easignore from the Git repository root, even for app-android/.
+# Keep the root .gitignore exclusions and protect every credential in the monorepo.
+node_modules/
+backend/node_modules/
+frontend/node_modules/
+app-android/node_modules/
+
+# Production builds and local state
+dist/
+backend/dist/
+frontend/dist/
+/backend/var/
+frontend/dist/
+pgdata/
+redisdata/
+backups/
+logs/
+*.log
+tmp/
+temp/
+
+# Environment, secrets and Firebase service accounts
+.env
+*.env.local
+.secrets/
+/secrets/
+**/.secrets/**
+**/secrets/**
+**/*service-account*.json
+*.pem
+*.key
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+
+# Expo and native build caches
+.expo/
+web-build/
+expo-env.d.ts
+.kotlin/
+.metro-health-check*
+*.orig.*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*.tsbuildinfo
+
+# Exclude local config and ignored Firebase directory, then add only the Android app config.
+firebase/
+google-services.json
+app-android/firebase/
+app-android/google-services.json
+!app-android/firebase/
+app-android/firebase/*
+!app-android/firebase/google-services.json
+
+# Exclude VCS metadata and unrelated development/test material.
+.git/
+coverage/

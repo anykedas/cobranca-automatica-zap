@@ -165,12 +165,13 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  sessions     AuthSession[]
-  devices      Device[]
-  sentMessages OfficialMessage[] @relation("MessageAuthor")
-  metaChanges  MetaAudit[]
-  uploadedMedia UploadedMedia[]
-  paymentsRecorded Payment[] @relation("PaymentRecordedBy")
+  sessions         AuthSession[]
+  devices          Device[]
+  sentMessages     OfficialMessage[] @relation("MessageAuthor")
+  metaChanges      MetaAudit[]
+  uploadedMedia    UploadedMedia[]
+  paymentsRecorded Payment[]         @relation("PaymentRecordedBy")
+  customerChanges  CustomerAudit[]
 
   @@map("users")
 }
@@ -259,14 +260,30 @@ model Payment {
   createdAt        DateTime @default(now())
   recordedByUserId String?
 
-  customer  Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  recordedBy User?  @relation("PaymentRecordedBy", fields: [recordedByUserId], references: [id], onDelete: SetNull)
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  recordedBy User?    @relation("PaymentRecordedBy", fields: [recordedByUserId], references: [id], onDelete: SetNull)
 
   @@index([customerId])
   @@index([paidAt])
   @@index([customerId, dueDateReference])
   @@index([recordedByUserId])
   @@map("payments")
+}
+
+model CustomerAudit {
+  id            String   @id @default(uuid())
+  customerId    String
+  actorUserId   String?
+  action        String
+  changedFields Json
+  source        String   @default("WEB")
+  createdAt     DateTime @default(now())
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([customerId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("customer_audits")
 }
 
 model BillingLog {
@@ -663,15 +680,15 @@ model CustomerMigration {
 }
 
 model UploadedMedia {
-  id              String   @id @default(uuid())
+  id              String    @id @default(uuid())
   accountId       String
   userId          String
-  providerMediaId String   @unique
+  providerMediaId String    @unique
   mimeType        String
   size            Int
   expiresAt       DateTime
   usedAt          DateTime?
-  createdAt       DateTime @default(now())
+  createdAt       DateTime  @default(now())
 
   account WhatsAppAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
   user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)

@@ -1,13 +1,14 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { customerService } from '../services/customer.service.js';
+import { AuthenticatedRequest } from '../types/index.js';
 
 const customerSchema = z.object({
-  name: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres'),
+  name: z.string().trim().min(2, 'Nome deve ter pelo menos 2 caracteres').max(160),
   phone: z.string().min(10, 'Telefone inválido'),
-  dueDate: z.string().or(z.date()),
+  dueDate: z.union([z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/), z.date()]),
   recurrence: z.enum(['MENSAL', 'TRIMESTRAL', 'SEMESTRAL', 'ANUAL']),
-  amount: z.number().nullable().optional(),
+  amount: z.number().positive('O valor deve ser maior que zero').nullable().optional(),
   whatsappId: z.string().uuid('ID de WhatsApp inválido').optional(),
   customMessage: z.string().nullable().optional(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
@@ -52,28 +53,32 @@ export class CustomerController {
     res.json({ customer });
   }
 
-  async create(req: Request, res: Response): Promise<void> {
+  async create(req: AuthenticatedRequest, res: Response): Promise<void> {
     const validatedData = customerSchema.parse(req.body);
-    const customer = await customerService.createCustomer(validatedData as any);
+    const source = req.get('X-Client-App') === 'MOBILE' ? 'MOBILE' : 'WEB';
+    const customer = await customerService.createCustomer(validatedData as any, req.user!.userId, source);
     res.status(201).json({ customer });
   }
 
-  async update(req: Request, res: Response): Promise<void> {
+  async update(req: AuthenticatedRequest, res: Response): Promise<void> {
     const { id } = req.params;
     const validatedData = customerSchema.partial().parse(req.body);
-    const customer = await customerService.updateCustomer(id, validatedData as any);
+    const source = req.get('X-Client-App') === 'MOBILE' ? 'MOBILE' : 'WEB';
+    const customer = await customerService.updateCustomer(id, validatedData as any, req.user!.userId, source);
     res.json({ customer });
   }
 
-  async delete(req: Request, res: Response): Promise<void> {
+  async delete(req: AuthenticatedRequest, res: Response): Promise<void> {
     const { id } = req.params;
-    await customerService.deleteCustomer(id);
+    const source = req.get('X-Client-App') === 'MOBILE' ? 'MOBILE' : 'WEB';
+    await customerService.deleteCustomer(id, req.user!.userId, source);
     res.json({ message: 'Cliente excluído com sucesso.' });
   }
 
-  async consent(req: Request, res: Response): Promise<void> {
+  async consent(req: AuthenticatedRequest, res: Response): Promise<void> {
     const data = consentSchema.parse(req.body);
-    const customer = await customerService.setConsent(req.params.id, data.action, data.source);
+    const source = req.get('X-Client-App') === 'MOBILE' ? 'MOBILE' : 'WEB';
+    const customer = await customerService.setConsent(req.params.id, data.action, data.source, req.user!.userId, source);
     res.json({ customer, message: data.action === 'OPT_OUT' ? 'Opt-out registrado. Disparos pendentes foram cancelados.' : 'Consentimento registrado por ação explícita do operador.' });
   }
 

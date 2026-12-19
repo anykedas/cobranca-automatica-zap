@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../types/index.js';
-import { listDevices, PushServiceError, registerDevice, removeDevice, sendTestPush } from '../services/push.service.js';
+import { getPushStatus, listDevices, PushServiceError, registerDevice, removeDevice, sendTestPush, validateFcmConfiguration } from '../services/push.service.js';
 
 function handle(error: unknown, res: Response, next: NextFunction) {
   if (error instanceof PushServiceError) {
@@ -17,6 +17,16 @@ const registrationSchema = z.object({
 }).strict();
 
 export class DeviceController {
+  async status(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try { res.setHeader('Cache-Control', 'private, no-store'); res.json(await getPushStatus(req.user!.userId)); }
+    catch (error) { handle(error, res, next); }
+  }
+
+  async validate(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try { res.setHeader('Cache-Control', 'no-store'); res.json(await validateFcmConfiguration()); }
+    catch (error) { handle(error, res, next); }
+  }
+
   async list(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try { res.setHeader('Cache-Control', 'private, no-store'); res.json({ devices: await listDevices(req.user!.userId) }); }
     catch (error) { handle(error, res, next); }

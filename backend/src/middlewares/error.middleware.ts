@@ -43,7 +43,5 @@ export function errorHandler(
   }
 
   const message = err.message || 'Ocorreu um erro interno no servidor.';
-  res.status(err.status || 500).json({
-    error: message
-  });
+  res.status(err.status || 500).json({ error: message, ...(err.code ? { code: err.code } : {}) });
 }

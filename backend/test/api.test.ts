@@ -59,7 +59,16 @@ test('API administrativa, backup completo e abertura de conversa preservam limit
   const operatorToken = await login(operatorEmail);
   assert.equal((await request('/admin/meta', operatorToken)).status, 403);
 
-  setFcmSenderForTests(async () => ({ ok: true }));
+  setFcmSenderForTests(async (payload) => {
+    if (payload.validateOnly) {
+      assert.equal(payload.token, 'fcm-validation-only-never-delivered');
+      assert.equal(payload.data.type, 'VALIDATION_ONLY');
+    }
+    return { ok: true };
+  });
+  const fcmValidation = await request('/devices/validate', operatorToken, { method: 'POST', body: '{}' });
+  assert.equal(fcmValidation.status, 200);
+  assert.deepEqual(await fcmValidation.json(), { configured: true, authenticationAccepted: true, validateOnly: true, status: 'VALIDATED' });
   const deviceToken = 'fixture-fcm-device-token-0123456789';
   const deviceResponse = await request('/devices', operatorToken, { method: 'POST', body: JSON.stringify({ token: deviceToken, platform: 'ANDROID' }) });
   assert.equal(deviceResponse.status, 201);
